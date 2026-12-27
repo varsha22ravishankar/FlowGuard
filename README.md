@@ -1,4 +1,5 @@
 # FlowGuard
+<<<<<<< HEAD
 
 **Intelligent Financial Transaction Reliability and Monitoring Platform**
 
@@ -44,3 +45,6 @@ mvn -f backend/pom.xml spring-boot:run
 
 - `GET http://localhost:8080/actuator/health` — Spring Boot Actuator health status
 - `GET http://localhost:8080/api/v1/system/info` — Platform metadata and supported transaction statuses
+=======
+FlowGuard: a transaction reliability and monitoring platform for simulated UPI-style payments, with idempotency, controlled retries, failure recovery, reconciliation and AI-based anomaly detection.
+>>>>>>> afca66c911b096045296d221091cbc2e4fa6375a
