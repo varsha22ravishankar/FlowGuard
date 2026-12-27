@@ -5,12 +5,13 @@ import com.flowguard.backend.common.enums.IdempotencyStatus;
 import com.flowguard.backend.config.CorrelationIdFilter;
 import com.flowguard.backend.modules.idempotency.entity.IdempotencyRecord;
 import com.flowguard.backend.modules.idempotency.repository.IdempotencyRecordRepository;
+import com.flowguard.backend.modules.monitoring.service.AuditLogService;
 import com.flowguard.backend.modules.transaction.entity.Transaction;
-import com.flowguard.backend.modules.transaction.entity.TransactionEvent;
-import com.flowguard.backend.modules.transaction.repository.TransactionEventRepository;
 import com.flowguard.backend.modules.transaction.repository.TransactionRepository;
+import com.flowguard.backend.modules.transaction.service.TransactionEventService;
 import java.time.Clock;
 import java.time.Instant;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.slf4j.MDC;
@@ -33,17 +34,20 @@ public class IdempotencyStore {
 
     private final IdempotencyRecordRepository idempotencyRecordRepository;
     private final TransactionRepository transactionRepository;
-    private final TransactionEventRepository transactionEventRepository;
+    private final TransactionEventService transactionEventService;
+    private final AuditLogService auditLogService;
     private final Clock clock;
 
     public IdempotencyStore(
             IdempotencyRecordRepository idempotencyRecordRepository,
             TransactionRepository transactionRepository,
-            TransactionEventRepository transactionEventRepository,
+            TransactionEventService transactionEventService,
+            AuditLogService auditLogService,
             Clock clock) {
         this.idempotencyRecordRepository = idempotencyRecordRepository;
         this.transactionRepository = transactionRepository;
-        this.transactionEventRepository = transactionEventRepository;
+        this.transactionEventService = transactionEventService;
+        this.auditLogService = auditLogService;
         this.clock = clock;
     }
 
@@ -93,7 +97,9 @@ public class IdempotencyStore {
         if (transactionId == null) {
             return;
         }
-        Optional<Transaction> txOpt = transactionRepository.findById(transactionId);
+        // Acquire a PESSIMISTIC_WRITE row lock on the parent transaction so concurrent
+        // idempotency replays serialize cleanly when allocating monotonic event sequence numbers.
+        Optional<Transaction> txOpt = transactionRepository.findByIdForUpdate(transactionId);
         if (txOpt.isEmpty()) {
             return;
         }
@@ -102,7 +108,8 @@ public class IdempotencyStore {
         if (correlationId == null || correlationId.isBlank()) {
             correlationId = UUID.randomUUID().toString();
         }
-        transactionEventRepository.save(new TransactionEvent(
+        Instant now = Instant.now(clock);
+        transactionEventService.recordEvent(
                 tx,
                 eventType,
                 tx.getStatus(),
@@ -110,6 +117,15 @@ public class IdempotencyStore {
                 correlationId,
                 "IDEMPOTENCY_GUARD",
                 details,
-                Instant.now(clock)));
+                Map.of("eventType", eventType.name(), "referenceCode", tx.getReferenceCode()),
+                now);
+        auditLogService.record(
+                "IDEMPOTENCY_GUARD",
+                eventType.name(),
+                TransactionEventService.AGGREGATE_TYPE,
+                tx.getId(),
+                correlationId,
+                Map.of("details", details, "referenceCode", tx.getReferenceCode()),
+                now);
     }
 }

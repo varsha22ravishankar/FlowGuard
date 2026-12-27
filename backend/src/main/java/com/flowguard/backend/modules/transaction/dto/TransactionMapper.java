@@ -78,12 +78,14 @@ public class TransactionMapper {
         return new TransactionEventResponse(
                 event.getId(),
                 event.getTransaction().getId(),
+                event.getSequenceNumber(),
                 event.getEventType(),
                 event.getFromStatus(),
                 event.getToStatus(),
                 event.getCorrelationId(),
                 event.getActor(),
                 event.getDetails(),
+                deserializeMetadata(event.getMetadata()),
                 event.getOccurredAt());
     }
 }

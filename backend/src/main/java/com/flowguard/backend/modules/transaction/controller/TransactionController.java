@@ -1,16 +1,20 @@
 package com.flowguard.backend.modules.transaction.controller;
 
+import com.flowguard.backend.common.enums.EventType;
 import com.flowguard.backend.common.enums.TransactionStatus;
 import com.flowguard.backend.common.exception.BadRequestException;
 import com.flowguard.backend.common.response.ApiResponse;
 import com.flowguard.backend.common.response.PagedResponse;
 import com.flowguard.backend.modules.idempotency.service.IdempotencyExecutionResult;
 import com.flowguard.backend.modules.idempotency.service.IdempotencyService;
+import com.flowguard.backend.modules.monitoring.dto.AuditLogResponse;
+import com.flowguard.backend.modules.monitoring.dto.OutboxEventResponse;
 import com.flowguard.backend.modules.provider.dto.ProviderResponseDto;
 import com.flowguard.backend.modules.transaction.dto.CreateTransactionRequest;
 import com.flowguard.backend.modules.transaction.dto.ProcessTransactionRequest;
 import com.flowguard.backend.modules.transaction.dto.TransactionEventResponse;
 import com.flowguard.backend.modules.transaction.dto.TransactionFilterCriteria;
+import com.flowguard.backend.modules.transaction.dto.TransactionHistoryResponse;
 import com.flowguard.backend.modules.transaction.dto.TransactionResponse;
 import com.flowguard.backend.modules.transaction.dto.TransitionTransactionStatusRequest;
 import com.flowguard.backend.modules.transaction.service.TransactionService;
@@ -156,9 +160,31 @@ public class TransactionController {
 
     @GetMapping("/{id}/events")
     public ResponseEntity<ApiResponse<List<TransactionEventResponse>>> getTransactionEvents(
-            @PathVariable UUID id) {
-        List<TransactionEventResponse> events = transactionService.getTransactionEvents(id);
+            @PathVariable UUID id,
+            @RequestParam(required = false) EventType eventType) {
+        List<TransactionEventResponse> events = transactionService.getTransactionEvents(id, eventType);
         return ResponseEntity.ok(ApiResponse.ok(events, Instant.now(clock)));
+    }
+
+    @GetMapping("/{id}/history")
+    public ResponseEntity<ApiResponse<TransactionHistoryResponse>> getTransactionHistory(
+            @PathVariable UUID id) {
+        TransactionHistoryResponse history = transactionService.getTransactionHistory(id);
+        return ResponseEntity.ok(ApiResponse.ok(history, Instant.now(clock)));
+    }
+
+    @GetMapping("/{id}/audit-logs")
+    public ResponseEntity<ApiResponse<List<AuditLogResponse>>> getTransactionAuditLogs(
+            @PathVariable UUID id) {
+        List<AuditLogResponse> logs = transactionService.getTransactionAuditLogs(id);
+        return ResponseEntity.ok(ApiResponse.ok(logs, Instant.now(clock)));
+    }
+
+    @GetMapping("/{id}/outbox-events")
+    public ResponseEntity<ApiResponse<List<OutboxEventResponse>>> getTransactionOutboxEvents(
+            @PathVariable UUID id) {
+        List<OutboxEventResponse> outboxEvents = transactionService.getTransactionOutboxEvents(id);
+        return ResponseEntity.ok(ApiResponse.ok(outboxEvents, Instant.now(clock)));
     }
 
     @GetMapping("/{id}/provider-responses")

@@ -12,16 +12,20 @@ import jakarta.persistence.Id;
 import jakarta.persistence.Index;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
+import jakarta.persistence.PreRemove;
+import jakarta.persistence.PreUpdate;
 import jakarta.persistence.Table;
 import java.time.Instant;
 import java.util.Objects;
 import java.util.UUID;
+import org.hibernate.annotations.Immutable;
 
 /**
- * Immutable compliance and security audit log recording operator and system actions
+ * Append-only compliance and security audit log recording operator and system actions
  * across FlowGuard entities, linked via correlation ID.
  */
 @Entity
+@Immutable
 @Table(
         name = "audit_logs",
         indexes = {
@@ -89,6 +93,16 @@ public class AuditLog extends BaseAuditableEntity {
         this.ipAddress = ipAddress;
         this.details = details;
         this.occurredAt = occurredAt;
+    }
+
+    @PreUpdate
+    private void preventUpdate() {
+        throw new UnsupportedOperationException("AuditLog is append-only and cannot be updated");
+    }
+
+    @PreRemove
+    private void preventDelete() {
+        throw new UnsupportedOperationException("AuditLog is append-only and cannot be deleted");
     }
 
     public UUID getId() {

@@ -3,6 +3,10 @@ package com.flowguard.backend.modules.transaction.service;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyMap;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -19,11 +23,14 @@ import com.flowguard.backend.common.exception.InvalidStateTransitionException;
 import com.flowguard.backend.common.exception.ProviderUnavailableException;
 import com.flowguard.backend.common.exception.ResourceNotFoundException;
 import com.flowguard.backend.common.response.PagedResponse;
+import com.flowguard.backend.modules.monitoring.service.AuditLogService;
+import com.flowguard.backend.modules.monitoring.service.OutboxService;
 import com.flowguard.backend.modules.provider.entity.PaymentProvider;
 import com.flowguard.backend.modules.provider.entity.ProviderResponse;
 import com.flowguard.backend.modules.provider.repository.PaymentProviderRepository;
 import com.flowguard.backend.modules.provider.service.ProviderGatewayService;
 import com.flowguard.backend.modules.provider.spi.SimulationScenario;
+import com.flowguard.backend.modules.recovery.repository.RetryAttemptRepository;
 import com.flowguard.backend.modules.transaction.dto.CreateTransactionRequest;
 import com.flowguard.backend.modules.transaction.dto.ProcessTransactionRequest;
 import com.flowguard.backend.modules.transaction.dto.TransactionFilterCriteria;
@@ -31,8 +38,6 @@ import com.flowguard.backend.modules.transaction.dto.TransactionMapper;
 import com.flowguard.backend.modules.transaction.dto.TransactionResponse;
 import com.flowguard.backend.modules.transaction.dto.TransitionTransactionStatusRequest;
 import com.flowguard.backend.modules.transaction.entity.Transaction;
-import com.flowguard.backend.modules.transaction.entity.TransactionEvent;
-import com.flowguard.backend.modules.transaction.repository.TransactionEventRepository;
 import com.flowguard.backend.modules.transaction.repository.TransactionRepository;
 import java.math.BigDecimal;
 import java.time.Clock;
@@ -45,7 +50,6 @@ import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.domain.PageImpl;
@@ -64,13 +68,22 @@ class TransactionServiceTest {
     private TransactionRepository transactionRepository;
 
     @Mock
-    private TransactionEventRepository transactionEventRepository;
+    private TransactionEventService transactionEventService;
 
     @Mock
     private PaymentProviderRepository paymentProviderRepository;
 
     @Mock
     private ProviderGatewayService providerGatewayService;
+
+    @Mock
+    private RetryAttemptRepository retryAttemptRepository;
+
+    @Mock
+    private AuditLogService auditLogService;
+
+    @Mock
+    private OutboxService outboxService;
 
     private TransactionServiceImpl transactionService;
     private PaymentProvider activeProvider;
@@ -81,9 +94,12 @@ class TransactionServiceTest {
         Clock fixedClock = Clock.fixed(FIXED_NOW, ZoneOffset.UTC);
         transactionService = new TransactionServiceImpl(
                 transactionRepository,
-                transactionEventRepository,
+                transactionEventService,
                 paymentProviderRepository,
                 providerGatewayService,
+                retryAttemptRepository,
+                auditLogService,
+                outboxService,
                 mapper,
                 fixedClock);
 
@@ -98,7 +114,7 @@ class TransactionServiceTest {
     }
 
     @Test
-    void createTransactionPersistsEntityGeneratesReferenceAndRecordsCreatedEvent() {
+    void createTransactionPersistsEntityGeneratesReferenceAndRecordsCreatedEventAndAudit() {
         CreateTransactionRequest request = new CreateTransactionRequest(
                 new BigDecimal("250.5000"),
                 "INR",
@@ -128,13 +144,25 @@ class TransactionServiceTest {
                 .containsExactlyInAnyOrder(TransactionStatus.PROCESSING, TransactionStatus.FAILED);
         assertThat(response.metadata()).containsEntry("orderId", "ORD-1001");
 
-        ArgumentCaptor<TransactionEvent> eventCaptor = ArgumentCaptor.forClass(TransactionEvent.class);
-        verify(transactionEventRepository).save(eventCaptor.capture());
-        TransactionEvent savedEvent = eventCaptor.getValue();
-        assertThat(savedEvent.getEventType()).isEqualTo(EventType.TRANSACTION_CREATED);
-        assertThat(savedEvent.getFromStatus()).isNull();
-        assertThat(savedEvent.getToStatus()).isEqualTo(TransactionStatus.CREATED);
-        assertThat(savedEvent.getOccurredAt()).isEqualTo(FIXED_NOW);
+        verify(transactionEventService).recordEvent(
+                any(Transaction.class),
+                eq(EventType.TRANSACTION_CREATED),
+                isNull(),
+                eq(TransactionStatus.CREATED),
+                anyString(),
+                eq("SYSTEM"),
+                anyString(),
+                anyMap(),
+                eq(FIXED_NOW));
+
+        verify(auditLogService).record(
+                eq("SYSTEM"),
+                eq("TRANSACTION_CREATED"),
+                eq(TransactionEventService.AGGREGATE_TYPE),
+                eq(generatedId),
+                anyString(),
+                anyMap(),
+                eq(FIXED_NOW));
     }
 
     @Test
@@ -154,6 +182,7 @@ class TransactionServiceTest {
                 .hasMessageContaining("UNKNOWN_RAIL");
 
         verify(transactionRepository, never()).save(any());
+        verify(transactionEventService, never()).recordEvent(any(), any(), any(), any(), any(), any(), any(), any(), any());
     }
 
     @Test
@@ -216,12 +245,16 @@ class TransactionServiceTest {
         assertThat(updated.providerTransactionRef()).isEqualTo("PROV-999");
         assertThat(updated.allowedNextStatuses()).isEmpty();
 
-        ArgumentCaptor<TransactionEvent> eventCaptor = ArgumentCaptor.forClass(TransactionEvent.class);
-        verify(transactionEventRepository).save(eventCaptor.capture());
-        assertThat(eventCaptor.getValue().getEventType()).isEqualTo(EventType.STATUS_CHANGED);
-        assertThat(eventCaptor.getValue().getFromStatus()).isEqualTo(TransactionStatus.PROCESSING);
-        assertThat(eventCaptor.getValue().getToStatus()).isEqualTo(TransactionStatus.SUCCESS);
-        assertThat(eventCaptor.getValue().getActor()).isEqualTo("settlement-worker");
+        verify(transactionEventService).recordEvent(
+                eq(tx),
+                eq(EventType.STATUS_CHANGED),
+                eq(TransactionStatus.PROCESSING),
+                eq(TransactionStatus.SUCCESS),
+                anyString(),
+                eq("settlement-worker"),
+                eq("Settled by upstream rail"),
+                anyMap(),
+                eq(FIXED_NOW));
     }
 
     @Test
@@ -281,7 +314,7 @@ class TransactionServiceTest {
                 .hasMessageContaining("SUCCESS");
 
         verify(transactionRepository, never()).save(any());
-        verify(transactionEventRepository, never()).save(any());
+        verify(transactionEventService, never()).recordEvent(any(), any(), any(), any(), any(), any(), any(), any(), any());
     }
 
     @Test
@@ -385,7 +418,7 @@ class TransactionServiceTest {
 
         when(transactionRepository.findWithProviderById(txId)).thenReturn(Optional.of(tx));
         when(transactionRepository.save(any(Transaction.class))).thenAnswer(inv -> inv.getArgument(0));
-        when(providerGatewayService.dispatchPayment(tx, SimulationScenario.TIMEOUT)).thenReturn(timeoutResponse);
+        when(providerGatewayService.dispatchPayment(tx, SimulationScenario.TIMEOUT, null)).thenReturn(timeoutResponse);
 
         TransactionResponse result = transactionService.processTransaction(
                 txId, new ProcessTransactionRequest(SimulationScenario.TIMEOUT));
@@ -393,6 +426,17 @@ class TransactionServiceTest {
         assertThat(result.status()).isEqualTo(TransactionStatus.RECONCILIATION_REQUIRED);
         assertThat(result.status()).isNotEqualTo(TransactionStatus.FAILED);
         assertThat(result.failureReason()).isNull();
+
+        verify(transactionEventService).recordEvent(
+                eq(tx),
+                eq(EventType.RECONCILIATION_FLAGGED),
+                eq(TransactionStatus.PROCESSING),
+                eq(TransactionStatus.RECONCILIATION_REQUIRED),
+                anyString(),
+                eq("PROVIDER_GATEWAY"),
+                anyString(),
+                anyMap(),
+                eq(FIXED_NOW));
     }
 
     @Test
@@ -418,7 +462,7 @@ class TransactionServiceTest {
                 .isInstanceOf(AmbiguousTransactionStateException.class)
                 .hasMessageContaining("Verify the authoritative outcome");
 
-        verify(providerGatewayService, never()).dispatchPayment(any(), any());
+        verify(providerGatewayService, never()).dispatchPayment(any(), any(), any());
     }
 
     @Test
@@ -440,7 +484,6 @@ class TransactionServiceTest {
         when(transactionRepository.findWithProviderById(txId)).thenReturn(Optional.of(tx));
         when(transactionRepository.save(any(Transaction.class))).thenAnswer(inv -> inv.getArgument(0));
 
-        // First verification still returns PENDING -> must remain RECONCILIATION_REQUIRED
         ProviderResponse stillPending = new ProviderResponse(
                 tx, activeProvider, null, ProviderOperationType.STATUS_VERIFICATION,
                 ProviderOutcome.PENDING, null, 202, "SIM_STILL_PENDING", "Still in progress",
@@ -450,7 +493,6 @@ class TransactionServiceTest {
         TransactionResponse unverified = transactionService.verifyTransactionStatus(txId);
         assertThat(unverified.status()).isEqualTo(TransactionStatus.RECONCILIATION_REQUIRED);
 
-        // Second verification confirms SUCCESS -> safely settles
         ProviderResponse verifiedSuccess = new ProviderResponse(
                 tx, activeProvider, null, ProviderOperationType.STATUS_VERIFICATION,
                 ProviderOutcome.SUCCESS, "SIM-UPISIM-VER1", 200, "SIM_VERIFIED_SUCCESS", "Settled",

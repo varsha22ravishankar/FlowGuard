@@ -3,6 +3,7 @@ package com.flowguard.backend.modules.provider.service;
 import com.flowguard.backend.modules.provider.dto.ProviderResponseDto;
 import com.flowguard.backend.modules.provider.entity.ProviderResponse;
 import com.flowguard.backend.modules.provider.spi.SimulationScenario;
+import com.flowguard.backend.modules.recovery.entity.RetryAttempt;
 import com.flowguard.backend.modules.transaction.entity.Transaction;
 import java.util.List;
 import java.util.UUID;
@@ -14,7 +15,11 @@ import java.util.UUID;
  */
 public interface ProviderGatewayService {
 
-    ProviderResponse dispatchPayment(Transaction transaction, SimulationScenario scenario);
+    default ProviderResponse dispatchPayment(Transaction transaction, SimulationScenario scenario) {
+        return dispatchPayment(transaction, scenario, null);
+    }
+
+    ProviderResponse dispatchPayment(Transaction transaction, SimulationScenario scenario, RetryAttempt retryAttempt);
 
     ProviderResponse verifyTransactionStatus(Transaction transaction);
 

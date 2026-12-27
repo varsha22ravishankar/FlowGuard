@@ -12,6 +12,7 @@ import com.flowguard.backend.modules.provider.spi.ProviderExecutionResult;
 import com.flowguard.backend.modules.provider.spi.ProviderPaymentRequest;
 import com.flowguard.backend.modules.provider.spi.ProviderStatusCheckRequest;
 import com.flowguard.backend.modules.provider.spi.SimulationScenario;
+import com.flowguard.backend.modules.recovery.entity.RetryAttempt;
 import com.flowguard.backend.modules.transaction.entity.Transaction;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -47,7 +48,8 @@ public class ProviderGatewayServiceImpl implements ProviderGatewayService {
 
     @Override
     @Transactional
-    public ProviderResponse dispatchPayment(Transaction transaction, SimulationScenario scenario) {
+    public ProviderResponse dispatchPayment(
+            Transaction transaction, SimulationScenario scenario, RetryAttempt retryAttempt) {
         PaymentProvider config = transaction.getPaymentProvider();
         com.flowguard.backend.modules.provider.spi.PaymentProvider spi =
                 providerRegistry.resolve(config.getCode());
@@ -69,24 +71,28 @@ public class ProviderGatewayServiceImpl implements ProviderGatewayService {
                 transaction.getCorrelationId(),
                 effectiveScenario);
 
-        String requestPayload = serializeRequest(Map.of(
-                "operation", ProviderOperationType.PAYMENT_DISPATCH.name(),
-                "transactionId", transaction.getId().toString(),
-                "referenceCode", transaction.getReferenceCode(),
-                "providerCode", config.getCode(),
-                "amount", transaction.getAmount(),
-                "currency", transaction.getCurrency(),
-                "payerIdentifier", transaction.getPayerIdentifier(),
-                "payeeIdentifier", transaction.getPayeeIdentifier(),
-                "correlationId", transaction.getCorrelationId(),
-                "simulationScenario", effectiveScenario.name()));
+        Map<String, Object> reqMap = new LinkedHashMap<>();
+        reqMap.put("operation", ProviderOperationType.PAYMENT_DISPATCH.name());
+        reqMap.put("transactionId", transaction.getId().toString());
+        reqMap.put("referenceCode", transaction.getReferenceCode());
+        reqMap.put("providerCode", config.getCode());
+        reqMap.put("amount", transaction.getAmount());
+        reqMap.put("currency", transaction.getCurrency());
+        reqMap.put("payerIdentifier", transaction.getPayerIdentifier());
+        reqMap.put("payeeIdentifier", transaction.getPayeeIdentifier());
+        reqMap.put("correlationId", transaction.getCorrelationId());
+        reqMap.put("simulationScenario", effectiveScenario.name());
+        if (retryAttempt != null) {
+            reqMap.put("retryAttemptNumber", retryAttempt.getAttemptNumber());
+        }
+        String requestPayload = serializeRequest(reqMap);
 
         ProviderExecutionResult result = spi.processPayment(request);
 
         ProviderResponse recorded = new ProviderResponse(
                 transaction,
                 config,
-                null,
+                retryAttempt,
                 ProviderOperationType.PAYMENT_DISPATCH,
                 result.outcome(),
                 result.providerReference(),

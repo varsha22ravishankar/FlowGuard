@@ -55,7 +55,7 @@ flowguard:
   app:
     name: FlowGuard
     version: ${APP_VERSION:0.1.0-SNAPSHOT}
-    phase: "Phase 5 - Idempotency Management"
+    phase: "Phase 5B - Event Management, Audit History & Outbox"
   idempotency:
     ttl-hours: ${IDEMPOTENCY_TTL_HOURS:24}
     in-progress-wait-attempts: ${IDEMPOTENCY_WAIT_ATTEMPTS:20}
