@@ -1,0 +1,21 @@
+# Test profile: runs the exact Flyway SQL migrations against H2 in PostgreSQL
+# compatibility mode with Hibernate ddl-auto=validate so entity mappings and schema
+# constraints are strictly verified even when an external PostgreSQL daemon is absent.
+spring:
+  datasource:
+    url: jdbc:h2:mem:flowguard_test;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;DB_CLOSE_DELAY=-1
+    driver-class-name: org.h2.Driver
+    username: sa
+    password:
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate:
+        jdbc:
+          time_zone: UTC
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+    clean-disabled: false
