@@ -1,12 +1,13 @@
 package com.flowguard.backend.modules.provider.dto;
 
+import com.flowguard.backend.common.enums.CircuitBreakerState;
 import com.flowguard.backend.common.enums.ProviderStatus;
 import java.math.BigDecimal;
 import java.time.Instant;
 
 /**
- * Combined configuration, live SPI health probe, and recorded telemetry metrics for a
- * payment provider.
+ * Combined configuration, live SPI health probe, circuit-breaker state, and recorded
+ * telemetry metrics for a payment provider.
  */
 public record ProviderHealthResponse(
         String code,
@@ -14,6 +15,8 @@ public record ProviderHealthResponse(
         String providerType,
         ProviderStatus configuredStatus,
         String operationalStatus,
+        CircuitBreakerState circuitBreakerState,
+        int consecutiveFailures,
         boolean active,
         boolean simulated,
         int baseLatencyMs,

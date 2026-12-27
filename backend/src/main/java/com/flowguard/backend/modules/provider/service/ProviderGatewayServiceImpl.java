@@ -3,6 +3,7 @@ package com.flowguard.backend.modules.provider.service;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.flowguard.backend.common.enums.ProviderOperationType;
+import com.flowguard.backend.common.enums.ProviderOutcome;
 import com.flowguard.backend.modules.provider.dto.ProviderResponseDto;
 import com.flowguard.backend.modules.provider.entity.PaymentProvider;
 import com.flowguard.backend.modules.provider.entity.ProviderResponse;
@@ -35,14 +36,17 @@ public class ProviderGatewayServiceImpl implements ProviderGatewayService {
 
     private final PaymentProviderRegistry providerRegistry;
     private final ProviderResponseRepository providerResponseRepository;
+    private final ProviderCircuitBreaker circuitBreaker;
     private final ObjectMapper objectMapper;
 
     public ProviderGatewayServiceImpl(
             PaymentProviderRegistry providerRegistry,
             ProviderResponseRepository providerResponseRepository,
+            ProviderCircuitBreaker circuitBreaker,
             ObjectMapper objectMapper) {
         this.providerRegistry = providerRegistry;
         this.providerResponseRepository = providerResponseRepository;
+        this.circuitBreaker = circuitBreaker;
         this.objectMapper = objectMapper;
     }
 
@@ -105,6 +109,11 @@ public class ProviderGatewayServiceImpl implements ProviderGatewayService {
                 result.receivedAt());
 
         ProviderResponse saved = providerResponseRepository.save(recorded);
+        if (saved.getOutcome() == ProviderOutcome.SUCCESS) {
+            circuitBreaker.recordSuccess(config.getCode());
+        } else if (saved.getOutcome() == ProviderOutcome.FAILURE || saved.getOutcome() == ProviderOutcome.TIMEOUT) {
+            circuitBreaker.recordFailure(config.getCode());
+        }
         log.info(
                 "Recorded provider dispatch txId={} provider={} outcome={} httpStatus={} latencyMs={}",
                 transaction.getId(),
@@ -160,6 +169,11 @@ public class ProviderGatewayServiceImpl implements ProviderGatewayService {
                 result.receivedAt());
 
         ProviderResponse saved = providerResponseRepository.save(recorded);
+        if (saved.getOutcome() == ProviderOutcome.TIMEOUT) {
+            circuitBreaker.recordFailure(config.getCode());
+        } else if (saved.getOutcome() == ProviderOutcome.SUCCESS) {
+            circuitBreaker.recordSuccess(config.getCode());
+        }
         log.info(
                 "Recorded provider status verification txId={} provider={} outcome={} latencyMs={}",
                 transaction.getId(),

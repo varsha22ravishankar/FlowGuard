@@ -3,6 +3,7 @@ package com.flowguard.backend.modules.transaction.repository;
 import com.flowguard.backend.common.enums.TransactionStatus;
 import com.flowguard.backend.modules.transaction.entity.Transaction;
 import jakarta.persistence.LockModeType;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -25,6 +26,9 @@ public interface TransactionRepository
 
     @EntityGraph(attributePaths = "paymentProvider")
     Optional<Transaction> findWithProviderByReferenceCode(String referenceCode);
+
+    @EntityGraph(attributePaths = "paymentProvider")
+    List<Transaction> findByStatusInOrderByCreatedAtAsc(Collection<TransactionStatus> statuses);
 
     Optional<Transaction> findByReferenceCode(String referenceCode);
 

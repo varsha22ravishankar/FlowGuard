@@ -119,6 +119,10 @@ public class RetryAttempt extends BaseAuditableEntity {
         return scheduledAt;
     }
 
+    public void setScheduledAt(Instant scheduledAt) {
+        this.scheduledAt = scheduledAt;
+    }
+
     public Instant getExecutedAt() {
         return executedAt;
     }

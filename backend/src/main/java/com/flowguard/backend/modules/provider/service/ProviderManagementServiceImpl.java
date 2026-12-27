@@ -10,6 +10,7 @@ import com.flowguard.backend.modules.provider.dto.UpdatePaymentProviderRequest;
 import com.flowguard.backend.modules.provider.entity.PaymentProvider;
 import com.flowguard.backend.modules.provider.repository.PaymentProviderRepository;
 import com.flowguard.backend.modules.provider.repository.ProviderResponseRepository;
+import com.flowguard.backend.modules.provider.service.ProviderCircuitBreaker.CircuitBreakerSnapshot;
 import com.flowguard.backend.modules.provider.spi.PaymentProviderRegistry;
 import com.flowguard.backend.modules.provider.spi.ProviderHealthCheckResult;
 import java.math.BigDecimal;
@@ -24,14 +25,17 @@ public class ProviderManagementServiceImpl implements ProviderManagementService 
     private final PaymentProviderRepository paymentProviderRepository;
     private final ProviderResponseRepository providerResponseRepository;
     private final PaymentProviderRegistry providerRegistry;
+    private final ProviderCircuitBreaker circuitBreaker;
 
     public ProviderManagementServiceImpl(
             PaymentProviderRepository paymentProviderRepository,
             ProviderResponseRepository providerResponseRepository,
-            PaymentProviderRegistry providerRegistry) {
+            PaymentProviderRegistry providerRegistry,
+            ProviderCircuitBreaker circuitBreaker) {
         this.paymentProviderRepository = paymentProviderRepository;
         this.providerResponseRepository = providerResponseRepository;
         this.providerRegistry = providerRegistry;
+        this.circuitBreaker = circuitBreaker;
     }
 
     @Override
@@ -138,12 +142,16 @@ public class ProviderManagementServiceImpl implements ProviderManagementService 
                 ? BigDecimal.valueOf(success).divide(BigDecimal.valueOf(total), 4, RoundingMode.HALF_UP)
                 : null;
 
+        CircuitBreakerSnapshot cb = circuitBreaker.getSnapshot(entity.getCode());
+
         return new ProviderHealthResponse(
                 entity.getCode(),
                 entity.getName(),
                 probe.providerType(),
                 entity.getStatus(),
                 probe.operationalStatus(),
+                cb.state(),
+                cb.consecutiveFailures(),
                 entity.isActive(),
                 probe.simulated(),
                 entity.getBaseLatencyMs(),
