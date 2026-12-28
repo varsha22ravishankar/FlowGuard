@@ -1,79 +1,127 @@
-# FlowGuard — Modular Monolith Architecture
+# FlowGuard — System Architecture & Engineering Design
 
 ## 1. Architectural Style
 
-FlowGuard is designed as a **Modular Monolith** built on Java 17 and Spring Boot 3.5.x, paired with a modular React + TypeScript + Vite + Tailwind CSS operations console and PostgreSQL as the primary transactional store.
+FlowGuard is built as a **Modular Monolith** (Java 17 + Spring Boot 3.5) complemented by a dedicated **Python AI Anomaly Detection Microservice** (FastAPI + Scikit-learn) and a **React + TypeScript** operations console.
 
-A modular monolith gives FlowGuard:
-- **ACID transactional guarantees** across state transitions, idempotency records, and append-only audit events within a single PostgreSQL database.
-- **Strict domain boundaries** between financial reliability concerns (transactions, providers, idempotency, recovery, reconciliation, monitoring, auth) so modules remain independently maintainable and extractable into standalone services later if needed.
-- **Low operational overhead** during early phases without premature distributed-systems complexity.
+- **PostgreSQL 16** is the single authoritative source of truth for transactions, idempotency keys, immutable transaction events, outbox records, retries, dead-letter entries, reconciliation reports, anomaly alerts, and audit logs.
+- **Apache Kafka 3.8 (KRaft)** provides durable, ordered, at-least-once asynchronous event delivery via the Transactional Outbox Pattern with dedicated Dead-Letter Topics (`.dlt`).
+- **Redis 7** provides short-TTL read-through telemetry caching (`volatile-lru`) and temporary distributed recovery coordination leases (`SET NX PX` + Lua compare-and-delete release). Redis is **never** a source of truth and degrades transparently to PostgreSQL on outage.
 
-## 2. Backend Module Boundaries (`com.flowguard.backend`)
+---
 
-```text
-com.flowguard.backend
-├── FlowGuardApplication.java        # Spring Boot entry point
-├── config/                          # Cross-cutting runtime config (Clock, CORS, CorrelationIdFilter)
-├── common/                          # Shared kernel (validated enums, ApiResponse/ApiError, domain exceptions)
-└── modules/
-    ├── transaction/                 # Transaction aggregate, state transitions, persistence & APIs (Phase 2-3)
-    ├── provider/                    # Payment provider abstraction & simulated failure profiles (Phase 4)
-    ├── idempotency/                 # Idempotency-Key deduplication, payload hashing & conflict guards (Phase 5)
-    ├── recovery/                    # Failure classification & exponential-backoff retry orchestration (Phase 6)
-    ├── reconciliation/              # Stale/ambiguous outcome resolution & provider status sync (Phase 7)
-    ├── monitoring/                  # Health probes (/api/v1/health), KPI summaries, audit queries (Phase 1, 7)
-    └── auth/                        # JWT authentication & RBAC (ADMIN, OPERATOR) (Phase 8)
+## 2. High-Level Component Diagram
+
+```mermaid
+flowchart TB
+    subgraph Client["Presentation Layer"]
+        FE["React 18 + TypeScript + Tailwind<br/>(Operations Console)"]
+        SWAGGER["Swagger UI / OpenAPI 3<br/>(/swagger-ui.html)"]
+    end
+
+    subgraph Core["FlowGuard Spring Boot Modular Monolith (:8080)"]
+        SEC["SecurityHeadersFilter + CorrelationIdFilter + Optional JwtAuthenticationFilter"]
+        TX["transaction<br/>State Machine & Lifecycle"]
+        IDEM["idempotency<br/>SHA-256 Payload Lock & Replay"]
+        PROV["provider<br/>Simulated PaymentProvider SPI + Circuit Breaker"]
+        REC["recovery<br/>Verified Recovery + Backoff + DLQ"]
+        RECON["reconciliation<br/>Internal vs Provider Ledger Diff"]
+        MON["monitoring & auth<br/>Dashboard, Alerts, Audits, JWT"]
+        MSG["messaging<br/>Outbox Relay + Idempotent Consumers + DLT"]
+        CACHE["cache<br/>Short-TTL Telemetry Cache + Recovery Leases"]
+    end
+
+    subgraph Infra["Infrastructure & ML Services"]
+        PG[("PostgreSQL 16<br/>Flyway V1–V8")]
+        KAFKA["Apache Kafka 3.8 (KRaft)<br/>events · recovery · anomalies · .dlt"]
+        REDIS[("Redis 7<br/>Ephemeral Cache & Locks")]
+        AI["Python FastAPI + Scikit-learn (:8000)<br/>Advisory IsolationForest"]
+    end
+
+    FE --> SEC
+    SWAGGER --> SEC
+    SEC --> TX & IDEM & PROV & REC & RECON & MON & MSG
+    TX & IDEM & PROV & REC & RECON & MON & MSG --> PG
+    MSG -->|"Ordered Partitioned Publish"| KAFKA
+    KAFKA -->|"Idempotent Deduplicated Consume"| MSG
+    REC & MON & PROV --> CACHE --> REDIS
+    MON -->|"Advisory Scoring HTTP"| AI
 ```
 
-### Module Communication Rules
-1. **No cross-module repository access:** Only a module's own services may access its JPA repositories or tables.
-2. **Public module contracts:** Cross-module collaboration happens through explicit service interfaces or Spring domain events (`EventType`).
-3. **Shared kernel stays minimal:** `common/` holds only cross-cutting primitives (`ApiResponse`, `ApiError`, `FlowGuardException`, `TransactionStatus`, `ProviderOutcome`, `EventType`, `UserRole`).
-4. **Deterministic time:** All time-dependent operations inject `java.time.Clock` (UTC) from `ClockConfig`.
-5. **End-to-end traceability:** `CorrelationIdFilter` validates or generates `X-Correlation-Id`, binds it to SLF4J MDC, echoes it in HTTP response headers, and embeds it in every `ApiResponse` / `ApiError`.
+---
 
-## 3. Environment-Driven Configuration
+## 3. Event-Driven Transactional Outbox & Kafka DLT Sequence
 
-| File | Purpose | Key Environment Variables |
-| --- | --- | --- |
-| `application.yml` | Base defaults, Actuator exposure, JSON & logging format | `SPRING_PROFILES_ACTIVE`, `SERVER_PORT`, `APP_VERSION`, `CORS_ALLOWED_ORIGINS` |
-| `application-dev.yml` | Local development overrides (detailed health, DEBUG logs) | Activated via `SPRING_PROFILES_ACTIVE=dev` |
-| `application-prod.yml` | Hardened production defaults (minimal Actuator, strict CORS) | `SERVER_PORT`, `CORS_ALLOWED_ORIGINS`, `LOG_LEVEL_ROOT`, `LOG_LEVEL_APP` |
-| `application-postgres.yml` | Externalized PostgreSQL, HikariCP, JPA, and Flyway settings (Phase 2) | `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USERNAME`, `DB_PASSWORD`, `DB_POOL_MAX_SIZE`, `JPA_DDL_AUTO`, `FLYWAY_ENABLED` |
-| `frontend/.env.example` | Frontend API base URL & Vite dev proxy target | `VITE_API_BASE_URL`, `VITE_PROXY_TARGET`, `VITE_APP_NAME`, `VITE_APP_ENV` |
+```mermaid
+sequenceDiagram
+    participant C as Client / Console
+    participant B as Spring Boot Service
+    participant PG as PostgreSQL (ACID)
+    participant R as OutboxKafkaRelayService
+    participant K as Kafka Broker (3 Partitions)
+    participant P as TransactionEventKafkaConsumer
+    participant DLT as DeadLetterTopicConsumer
 
-## 4. Health & Verification Endpoints
+    C->>B: POST /api/v1/transactions/{id}/process
+    B->>PG: BEGIN TX: update transaction + insert transaction_event + insert outbox_event (PENDING)
+    PG-->>B: COMMIT
+    B-->>C: 200 OK (TransactionResponse)
 
-| Endpoint | Provider | Purpose |
-| --- | --- | --- |
-| `GET /actuator/health` | Spring Boot Actuator | Standard infrastructure health check |
-| `GET /api/v1/health` | `HealthController` (`monitoring` module) | Standardized `ApiResponse` health check with uptime, version, and correlation ID |
-| `GET /api/v1/health/live` | `HealthController` | Lightweight liveness probe |
-| `GET /api/v1/health/ready` | `HealthController` | Readiness probe (will include DB/broker checks in later phases) |
-| `GET /api/v1/system/info` | `SystemInfoController` | Service metadata, active profiles, and declared transaction lifecycle states |
+    R->>PG: Poll PENDING outbox_events ORDER BY created_at, sequence_number
+    R->>K: Produce key=transactionId, headers(eventId, seq, correlationId) [acks=all, idempotence=true]
+    K-->>R: Broker Ack
+    R->>PG: Mark outbox_event PUBLISHED
 
-## 5. Frontend Modular Structure (`frontend/src`)
-
-```text
-frontend/src
-├── app/layout/          # AppShell navigation frame
-├── shared/
-│   ├── config/          # Typed Vite environment config (env.ts)
-│   ├── types/           # Shared TypeScript API contracts mirroring backend DTOs
-│   └── api/             # Correlation-aware fetch client (httpClient.ts)
-└── modules/
-    ├── monitoring/      # Live FoundationStatusPage & systemApi (active in Phase 1)
-    ├── transactions/    # Placeholder (Phase 3/8)
-    ├── providers/       # Placeholder (Phase 4/8)
-    ├── recovery/        # Placeholder (Phase 6/8)
-    ├── reconciliation/  # Placeholder (Phase 7/8)
-    └── auth/            # Placeholder (Phase 8)
+    K->>P: Deliver record (manual AckMode.RECORD)
+    P->>PG: Check UNIQUE(event_id, consumer_group) & monotonic seq
+    alt Normal Event
+        P->>PG: Insert processed_kafka_events + append KAFKA_EVENT_CONSUMED audit
+        P-->>K: Commit Offset
+    else Poison / Processing Error
+        P--xK: Throw exception (retries exhausted)
+        K->>DLT: Route to flowguard.transactions.events.dlt
+        DLT->>PG: Create KAFKA_DLT_MESSAGE AnomalyAlert + AuditLog
+    end
 ```
 
-## 6. PostgreSQL Persistence Schema (Phase 2 — Flyway `V1__init_flowguard_schema.sql`)
+---
 
-All 10 domain entities extend `BaseAuditableEntity` (UTC `created_at` / `updated_at` populated via `JpaAuditingConfig` and the injectable UTC `Clock`), use `UUID` primary keys, `NUMERIC(19, 4)` (`BigDecimal`) for monetary values, `VARCHAR` string enums, explicit foreign keys, unique/check constraints, and operational query indexes. Hibernate runs with `ddl-auto=validate` and `open-in-view=false`; Flyway is the single source of truth for schema DDL.
+## 4. Safe Recovery & Uncertain-State Verification Sequence
+
+```mermaid
+sequenceDiagram
+    participant W as RecoveryExecutionWorker
+    participant R as Redis Recovery Lease
+    participant PG as PostgreSQL (FOR UPDATE)
+    participant CB as ProviderCircuitBreaker
+    participant P as SimulatedPaymentProvider
+
+    W->>R: SET flowguard:lock:recovery:tx:{id} token NX PX 30000
+    alt Lease Held by Peer
+        R-->>W: nil
+        W-->>W: Return DEFERRED_LOCKED_BY_PEER
+    else Lease Acquired (or Redis fallback)
+        W->>PG: SELECT * FROM transactions WHERE id = ? FOR UPDATE
+        alt Status is PENDING or RECONCILIATION_REQUIRED
+            Note over W,P: NEVER blindly retry uncertain payments!
+            W->>CB: isCallPermitted(provider)
+            W->>P: verifyTransactionStatus(tx)
+            alt Provider Confirms SUCCESS
+                W->>PG: Transition -> SUCCESS (zero duplicate charge)
+            else Provider Confirms FAILURE
+                W->>PG: Transition -> FAILED + schedule backoff retry
+            end
+        else Status is FAILED
+            W->>P: Controlled Retry Attempt (<= maxRetryAttempts)
+            Note over W,PG: Exhausted retries route to dead_letter_entries
+        end
+        W->>R: Lua compare-and-delete release(key, token)
+    end
+```
+
+---
+
+## 5. PostgreSQL Entity-Relationship Schema (Flyway V1–V8)
 
 ```mermaid
 erDiagram
@@ -84,12 +132,28 @@ erDiagram
     payment_providers ||--o{ transactions : "processes"
     payment_providers ||--o{ provider_responses : "returns"
     payment_providers ||--o{ anomaly_alerts : "triggers"
+    payment_providers ||--o{ dead_letter_entries : "routes"
     transactions ||--o| idempotency_records : "guarded_by"
     transactions ||--o{ transaction_events : "emits"
     transactions ||--o{ retry_attempts : "recovers_via"
     transactions ||--o{ provider_responses : "receives"
     transactions ||--o{ reconciliation_records : "reconciled_by"
     transactions ||--o{ anomaly_alerts : "flagged_by"
+    transactions ||--o| dead_letter_entries : "exhausted_into"
+    reconciliation_reports ||--o{ reconciliation_records : "contains"
     retry_attempts ||--o{ provider_responses : "produces"
 ```
 
+Additional event-driven tables:
+- `outbox_events` (`V5`): Transactional Outbox queue (`PENDING`, `PROCESSING`, `PUBLISHED`, `FAILED`) keyed by `(aggregate_type, aggregate_id, sequence_number)`.
+- `processed_kafka_events` (`V8`): Durable consumer deduplication table with `UNIQUE (event_id, consumer_group)` and per-aggregate sequence index.
+
+---
+
+## 6. Security & Governance Posture
+
+1. **Password Security:** OWASP-aligned salted `PBKDF2WithHmacSHA256` (`210,000` iterations, 16-byte random salt, constant-time `MessageDigest.isEqual` verification).
+2. **JWT Integrity:** Enforces minimum 256-bit secret length when configured, strictly validates header `alg == "HS256"` and `typ == "JWT"` (prevents `alg: none` / algorithm confusion), and supports opt-in global enforcement (`AUTH_ENFORCE_JWT=true`, enabled by default in `application-prod.yml`).
+3. **HTTP Hardening:** `SecurityHeadersFilter` attaches `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, `Permissions-Policy`, and `Cache-Control: no-store` on `/api/**`.
+4. **Safe Deserialization:** Redis cache serializer uses an explicit allow-listed `BasicPolymorphicTypeValidator` (`com.flowguard.backend.*`, `java.util.*`, `java.time.*`, `java.math.*`) rather than unrestricted polymorphic typing.
+5. **AI Decision Boundary:** The Python anomaly service is strictly advisory (`advisory_only: true`). No AI score or label can transition `TransactionStatus`.

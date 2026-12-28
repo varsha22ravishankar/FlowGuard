@@ -67,8 +67,9 @@ flowguard:
   app:
     name: FlowGuard
     version: ${APP_VERSION:0.1.0-SNAPSHOT}
-    phase: "Phase 11 - Event-Driven Architecture (Kafka & Redis)"
+    phase: "Phase 12 - Production-Ready Demonstration & Deployment"
   auth:
+    enforce-jwt: ${AUTH_ENFORCE_JWT:false}
     jwt-secret: ${JWT_SECRET:}
     jwt-expiration-ms: ${JWT_EXPIRATION_MS:3600000}
   idempotency:
@@ -86,7 +87,7 @@ flowguard:
       failure-threshold: ${CB_FAILURE_THRESHOLD:3}
       open-duration-seconds: ${CB_OPEN_DURATION_SECONDS:30}
   cors:
-    allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173}
+    allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173,http://localhost:3000}
   ai:
     enabled: ${AI_SERVICE_ENABLED:true}
     base-url: ${AI_SERVICE_BASE_URL:http://localhost:8000}

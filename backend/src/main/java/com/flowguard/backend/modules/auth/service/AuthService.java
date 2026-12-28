@@ -38,8 +38,10 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class AuthService {
 
-    private static final int PBKDF2_ITERATIONS = 65_536;
+    private static final int LEGACY_PBKDF2_ITERATIONS = 65_536;
+    private static final int OWASP_PBKDF2_ITERATIONS = 210_000;
     private static final int KEY_LENGTH_BITS = 256;
+    private static final int MIN_SECRET_BYTES = 32;
 
     private final UserRepository userRepository;
     private final AuditLogService auditLogService;
@@ -62,7 +64,12 @@ public class AuthService {
         this.clock = clock;
         this.jwtExpirationMs = Math.max(60_000L, jwtExpirationMs);
         if (configuredSecret != null && !configuredSecret.isBlank()) {
-            this.jwtSecretBytes = configuredSecret.getBytes(StandardCharsets.UTF_8);
+            byte[] candidate = configuredSecret.getBytes(StandardCharsets.UTF_8);
+            if (candidate.length < MIN_SECRET_BYTES) {
+                throw new IllegalArgumentException(
+                        "JWT_SECRET must be at least 32 bytes (256 bits) for HS256 signing");
+            }
+            this.jwtSecretBytes = candidate;
         } else {
             // Ephemeral per-process random 256-bit key when JWT_SECRET is unset (never hardcoded)
             byte[] generated = new byte[32];
@@ -139,6 +146,19 @@ public class AuthService {
         }
 
         String signingInput = parts[0] + "." + parts[1];
+        try {
+            JsonNode header = objectMapper.readTree(Base64.getUrlDecoder().decode(parts[0]));
+            String alg = header.path("alg").asText("");
+            String typ = header.path("typ").asText("");
+            if (!"HS256".equals(alg) || !"JWT".equals(typ)) {
+                throw new UnauthorizedException("Unsupported JWT algorithm or header");
+            }
+        } catch (UnauthorizedException ex) {
+            throw ex;
+        } catch (Exception ex) {
+            throw new UnauthorizedException("Malformed JWT header");
+        }
+
         byte[] expectedSig = hmacSha256(signingInput);
         byte[] actualSig;
         try {
@@ -199,24 +219,45 @@ public class AuthService {
     private String hashPassword(String password) {
         byte[] salt = new byte[16];
         secureRandom.nextBytes(salt);
-        byte[] hash = pbkdf2(password, salt);
-        return Base64.getEncoder().encodeToString(salt) + ":" + Base64.getEncoder().encodeToString(hash);
+        byte[] hash = pbkdf2(password, salt, OWASP_PBKDF2_ITERATIONS);
+        return "v2:"
+                + OWASP_PBKDF2_ITERATIONS
+                + ":"
+                + Base64.getEncoder().encodeToString(salt)
+                + ":"
+                + Base64.getEncoder().encodeToString(hash);
     }
 
     private boolean verifyPassword(String password, String storedHash) {
         if (storedHash == null || !storedHash.contains(":")) {
             return false;
         }
-        String[] parts = storedHash.split(":", 2);
-        byte[] salt = Base64.getDecoder().decode(parts[0]);
-        byte[] expected = Base64.getDecoder().decode(parts[1]);
-        byte[] candidate = pbkdf2(password, salt);
+        String[] parts = storedHash.split(":");
+        int iterations;
+        byte[] salt;
+        byte[] expected;
+        try {
+            if (parts.length == 4 && "v2".equals(parts[0])) {
+                iterations = Integer.parseInt(parts[1]);
+                salt = Base64.getDecoder().decode(parts[2]);
+                expected = Base64.getDecoder().decode(parts[3]);
+            } else if (parts.length == 2) {
+                iterations = LEGACY_PBKDF2_ITERATIONS;
+                salt = Base64.getDecoder().decode(parts[0]);
+                expected = Base64.getDecoder().decode(parts[1]);
+            } else {
+                return false;
+            }
+        } catch (IllegalArgumentException ex) {
+            return false;
+        }
+        byte[] candidate = pbkdf2(password, salt, iterations);
         return MessageDigest.isEqual(expected, candidate);
     }
 
-    private byte[] pbkdf2(String password, byte[] salt) {
+    private byte[] pbkdf2(String password, byte[] salt, int iterations) {
         try {
-            PBEKeySpec spec = new PBEKeySpec(password.toCharArray(), salt, PBKDF2_ITERATIONS, KEY_LENGTH_BITS);
+            PBEKeySpec spec = new PBEKeySpec(password.toCharArray(), salt, iterations, KEY_LENGTH_BITS);
             SecretKeyFactory factory = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256");
             return factory.generateSecret(spec).getEncoded();
         } catch (GeneralSecurityException ex) {
