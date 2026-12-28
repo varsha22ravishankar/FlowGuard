@@ -1,7 +1,8 @@
 # ==============================================================================
 # FlowGuard Backend — Multi-Stage Production Dockerfile (Java 17 / Spring Boot)
+# Multi-arch compatible (linux/amd64 + linux/arm64 for Apple Silicon)
 # ==============================================================================
-FROM maven:3.9.9-eclipse-temurin-17-alpine AS builder
+FROM maven:3.9.9-eclipse-temurin-17 AS builder
 WORKDIR /build
 
 COPY pom.xml .
@@ -10,11 +11,14 @@ RUN mvn -B -q dependency:go-offline
 COPY src ./src
 RUN mvn -B -q clean package -DskipTests
 
-FROM eclipse-temurin:17-jre-alpine AS runtime
+FROM eclipse-temurin:17-jre-jammy AS runtime
 WORKDIR /app
 
-RUN addgroup -S flowguard && adduser -S flowguard -G flowguard \
-    && apk add --no-cache curl
+RUN groupadd --system flowguard \
+    && useradd --system --gid flowguard flowguard \
+    && apt-get update \
+    && apt-get install -y --no-install-recommends curl \
+    && rm -rf /var/lib/apt/lists/*
 
 COPY --from=builder /build/target/flowguard-backend-*.jar /app/app.jar
 RUN chown -R flowguard:flowguard /app

@@ -251,7 +251,7 @@ class TransactionServiceTest {
                 eq(TransactionStatus.PROCESSING),
                 eq(TransactionStatus.SUCCESS),
                 anyString(),
-                eq("settlement-worker"),
+                eq("SYSTEM_API"),
                 eq("Settled by upstream rail"),
                 anyMap(),
                 eq(FIXED_NOW));

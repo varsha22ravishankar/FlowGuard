@@ -11,6 +11,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { extractErrorMessage } from '../../../shared/api/axiosClient';
 import { alertsApi, recoveryApi, transactionsApi } from '../../../shared/api/flowguardApi';
+import { useAuth } from '../../auth/AuthContext';
 import {
   EmptyState,
   ErrorBanner,
@@ -40,6 +41,7 @@ const SCENARIOS: SimulationScenario[] = [
 ];
 
 export function TransactionDetailsPage() {
+  const { user } = useAuth();
   const { id } = useParams<{ id: string }>();
   const [history, setHistory] = useState<TransactionHistoryResponse | null>(null);
   const [outbox, setOutbox] = useState<OutboxEventResponse[]>([]);
@@ -304,7 +306,7 @@ export function TransactionDetailsPage() {
                       void runAction(`Transitioned status to ${target}.`, async () => {
                         await transactionsApi.transitionStatus(tx.id, {
                           targetStatus: target,
-                          actor: 'CONSOLE_OPERATOR',
+                          actor: user?.username,
                         });
                       })
                     }

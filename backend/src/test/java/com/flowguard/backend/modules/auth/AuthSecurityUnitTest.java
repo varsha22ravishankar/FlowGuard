@@ -8,6 +8,7 @@ import static org.mockito.Mockito.when;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.flowguard.backend.common.enums.UserRole;
+import com.flowguard.backend.common.exception.ForbiddenException;
 import com.flowguard.backend.common.exception.UnauthorizedException;
 import com.flowguard.backend.modules.auth.dto.AuthResponse;
 import com.flowguard.backend.modules.auth.dto.LoginRequest;
@@ -36,7 +37,7 @@ class AuthSecurityUnitTest {
     private static final String STRONG_SECRET = "FlowGuard-Test-Secret-Key-With-At-Least-32-Bytes!!";
 
     @Test
-    void rejectsWeakJwtSecretShorterThan32Bytes() {
+    void rejectsWeakJwtSecretShorterThan32BytesAndBlankProductionSecret() {
         UserRepository repo = mock(UserRepository.class);
         AuditLogService audit = mock(AuditLogService.class);
         Clock clock = Clock.fixed(Instant.parse("2026-12-28T12:00:00Z"), ZoneOffset.UTC);
@@ -44,6 +45,29 @@ class AuthSecurityUnitTest {
         assertThatThrownBy(() -> new AuthService(repo, audit, new ObjectMapper(), clock, "too-short", 3_600_000L))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("32 bytes");
+
+        // Production mode (requireConfiguredSecret = true) MUST fail fast when JWT_SECRET is blank
+        assertThatThrownBy(() -> new AuthService(repo, audit, new ObjectMapper(), clock, "", 3_600_000L, true))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("JWT_SECRET");
+    }
+
+    @Test
+    void publicRegistrationRejectsAnonymousAdminSelfAssignment() {
+        UserRepository repo = mock(UserRepository.class);
+        AuditLogService audit = mock(AuditLogService.class);
+        Clock clock = Clock.fixed(Instant.parse("2026-12-28T12:00:00Z"), ZoneOffset.UTC);
+        AuthService authService =
+                new AuthService(repo, audit, new ObjectMapper(), clock, STRONG_SECRET, 600_000L);
+
+        assertThatThrownBy(() -> authService.register(new RegisterRequest(
+                        "rogue_admin",
+                        "rogue@flowguard.local",
+                        "UltraStrongPass!987",
+                        "Rogue Admin",
+                        UserRole.ADMIN)))
+                .isInstanceOf(ForbiddenException.class)
+                .hasMessageContaining("ADMIN");
     }
 
     @Test
@@ -71,8 +95,8 @@ class AuthSecurityUnitTest {
                 "sec_admin",
                 "sec_admin@flowguard.local",
                 "UltraStrongPass!987",
-                "Security Admin",
-                UserRole.ADMIN));
+                "Security Operator",
+                UserRole.OPERATOR));
 
         assertThat(registered.accessToken()).isNotBlank();
         String[] parts = registered.accessToken().split("\\.");

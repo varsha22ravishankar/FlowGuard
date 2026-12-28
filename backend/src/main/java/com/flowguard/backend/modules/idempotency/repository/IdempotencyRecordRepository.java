@@ -8,6 +8,9 @@ import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
 public interface IdempotencyRecordRepository extends JpaRepository<IdempotencyRecord, UUID> {
 
@@ -19,4 +22,19 @@ public interface IdempotencyRecordRepository extends JpaRepository<IdempotencyRe
     List<IdempotencyRecord> findByTransactionId(UUID transactionId);
 
     List<IdempotencyRecord> findByStatusAndExpiresAtBefore(IdempotencyStatus status, Instant cutoff);
+
+    @Modifying
+    @Query("DELETE FROM IdempotencyRecord r WHERE r.id = :id AND r.expiresAt <= :now")
+    int deleteIfExpired(@Param("id") UUID id, @Param("now") Instant now);
+
+    @Modifying
+    @Query("DELETE FROM IdempotencyRecord r WHERE r.id = :id AND r.status = :status AND r.createdAt < :staleBefore")
+    int deleteIfStaleInProgress(
+            @Param("id") UUID id,
+            @Param("status") IdempotencyStatus status,
+            @Param("staleBefore") Instant staleBefore);
+
+    @Modifying
+    @Query("DELETE FROM IdempotencyRecord r WHERE r.expiresAt <= :cutoff")
+    int deleteAllExpiredBefore(@Param("cutoff") Instant cutoff);
 }

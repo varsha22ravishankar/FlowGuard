@@ -3,6 +3,7 @@ import { env } from '../config/env';
 import type { ApiError, ApiFieldError, ApiResponse } from '../types/api';
 
 const TOKEN_STORAGE_KEY = 'flowguard_access_token';
+export const UNAUTHORIZED_EVENT = 'flowguard:unauthorized';
 
 export class ApiClientError extends Error {
   readonly status: number;
@@ -78,6 +79,17 @@ axiosClient.interceptors.response.use(
   (response) => response,
   (error: AxiosError<ApiError>) => {
     if (error.response) {
+      const requestUrl = error.config?.url ?? '';
+      const isAuthCredentialEndpoint =
+        requestUrl.includes('/api/v1/auth/login') || requestUrl.includes('/api/v1/auth/register');
+
+      if (error.response.status === 401 && !isAuthCredentialEndpoint) {
+        setStoredToken(null);
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent(UNAUTHORIZED_EVENT));
+        }
+      }
+
       const apiErr = error.response.data;
       const correlationId =
         apiErr?.correlationId ??

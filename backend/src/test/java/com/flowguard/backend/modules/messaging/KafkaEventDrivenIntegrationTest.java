@@ -272,6 +272,31 @@ class KafkaEventDrivenIntegrationTest {
         assertThat(dltAlert.getMetadata()).contains("flowguard.transactions.events.dlt");
         assertThat(processedKafkaEventRepository.existsByEventIdAndConsumerGroup(poisonEventId, CONSUMER_GROUP))
                 .isFalse();
+        assertThat(processedKafkaEventRepository.existsByEventIdAndConsumerGroup(
+                        poisonEventId, CONSUMER_GROUP + "-dlt"))
+                .isTrue();
+
+        // Re-deliver the exact same poison record directly to DLT to prove DeadLetterTopicConsumer idempotency
+        ProducerRecord<String, String> duplicateDltRecord = new ProducerRecord<>(
+                "flowguard.transactions.events.dlt", fakeAggregateId.toString(), poisonPayload);
+        duplicateDltRecord.headers().add(new RecordHeader(
+                OutboxKafkaRelayService.HEADER_EVENT_ID, poisonEventId.getBytes(StandardCharsets.UTF_8)));
+        duplicateDltRecord.headers().add(new RecordHeader(
+                OutboxKafkaRelayService.HEADER_AGGREGATE_ID,
+                fakeAggregateId.toString().getBytes(StandardCharsets.UTF_8)));
+        duplicateDltRecord.headers().add(new RecordHeader(
+                OutboxKafkaRelayService.HEADER_SEQUENCE_NUMBER, "1".getBytes(StandardCharsets.UTF_8)));
+        duplicateDltRecord.headers().add(new RecordHeader(
+                OutboxKafkaRelayService.HEADER_EVENT_TYPE, "STATUS_CHANGED".getBytes(StandardCharsets.UTF_8)));
+        kafkaTemplate.send(duplicateDltRecord).get(10, TimeUnit.SECONDS);
+
+        Thread.sleep(600);
+
+        long matchingDltAlerts = anomalyAlertRepository.findAll().stream()
+                .filter(a -> "KAFKA_DLT_MESSAGE".equals(a.getAlertType())
+                        && a.getSummary().contains(poisonEventId))
+                .count();
+        assertThat(matchingDltAlerts).isEqualTo(1L);
     }
 
     private void awaitCondition(Duration timeout, BooleanSupplier condition) throws InterruptedException {

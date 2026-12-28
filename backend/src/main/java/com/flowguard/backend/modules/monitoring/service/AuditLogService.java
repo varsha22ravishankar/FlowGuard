@@ -3,6 +3,9 @@ package com.flowguard.backend.modules.monitoring.service;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.flowguard.backend.common.response.PagedResponse;
+import com.flowguard.backend.modules.auth.context.AuditActorResolver;
+import com.flowguard.backend.modules.auth.entity.User;
+import com.flowguard.backend.modules.auth.repository.UserRepository;
 import com.flowguard.backend.modules.monitoring.dto.AuditLogResponse;
 import com.flowguard.backend.modules.monitoring.entity.AuditLog;
 import com.flowguard.backend.modules.monitoring.repository.AuditLogRepository;
@@ -28,10 +31,15 @@ import org.springframework.transaction.annotation.Transactional;
 public class AuditLogService {
 
     private final AuditLogRepository auditLogRepository;
+    private final UserRepository userRepository;
     private final ObjectMapper objectMapper;
 
-    public AuditLogService(AuditLogRepository auditLogRepository, ObjectMapper objectMapper) {
+    public AuditLogService(
+            AuditLogRepository auditLogRepository,
+            UserRepository userRepository,
+            ObjectMapper objectMapper) {
         this.auditLogRepository = auditLogRepository;
+        this.userRepository = userRepository;
         this.objectMapper = objectMapper;
     }
 
@@ -44,13 +52,14 @@ public class AuditLogService {
             String correlationId,
             Map<String, Object> details,
             Instant occurredAt) {
-        String effectiveActor = (actorIdentifier != null && !actorIdentifier.isBlank())
-                ? actorIdentifier.trim()
-                : "SYSTEM";
+        UUID authUserId = AuditActorResolver.resolveAuthenticatedUserId();
+        User actorUser = authUserId != null ? userRepository.getReferenceById(authUserId) : null;
+        String effectiveActor = AuditActorResolver.resolveApiActor(
+                (actorIdentifier != null && !actorIdentifier.isBlank()) ? actorIdentifier.trim() : "SYSTEM");
         String serializedDetails = serializeDetails(details);
 
         AuditLog entry = new AuditLog(
-                null,
+                actorUser,
                 effectiveActor,
                 action,
                 entityType,

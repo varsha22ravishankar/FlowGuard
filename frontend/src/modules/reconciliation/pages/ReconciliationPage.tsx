@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { extractErrorMessage } from '../../../shared/api/axiosClient';
 import { providersApi, reconciliationApi } from '../../../shared/api/flowguardApi';
+import { useAuth } from '../../auth/AuthContext';
 import {
   EmptyState,
   ErrorBanner,
@@ -20,6 +21,7 @@ import type {
 import { formatAmount, formatDateTime } from '../../../shared/utils/formatters';
 
 export function ReconciliationPage() {
+  const { user } = useAuth();
   const [reports, setReports] = useState<ReconciliationReportResponse[]>([]);
   const [selectedReport, setSelectedReport] = useState<ReconciliationReportResponse | null>(null);
   const [discrepancies, setDiscrepancies] = useState<ReconciliationDiscrepancyResponse[]>([]);
@@ -67,7 +69,7 @@ export function ReconciliationPage() {
     try {
       const report = await reconciliationApi.run({
         providerCode: runProvider || undefined,
-        actor: 'CONSOLE_OPERATOR',
+        actor: user?.username,
       });
       setSelectedReport(report);
       setBanner(
@@ -107,7 +109,7 @@ export function ReconciliationPage() {
       await reconciliationApi.resolveDiscrepancy(discrepancyId, {
         resolutionStatus,
         resolutionNotes: notes,
-        actor: 'CONSOLE_OPERATOR',
+        actor: user?.username,
       });
       setBanner(`Discrepancy updated to ${resolutionStatus}.`);
       setResolutionNotes((prev) => ({ ...prev, [discrepancyId]: '' }));

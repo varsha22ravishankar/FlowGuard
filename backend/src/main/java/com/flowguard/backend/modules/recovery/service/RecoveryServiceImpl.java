@@ -6,6 +6,7 @@ import com.flowguard.backend.common.enums.TransactionStatus;
 import com.flowguard.backend.common.exception.BadRequestException;
 import com.flowguard.backend.common.exception.ResourceNotFoundException;
 import com.flowguard.backend.config.CorrelationIdFilter;
+import com.flowguard.backend.modules.auth.context.AuditActorResolver;
 import com.flowguard.backend.modules.monitoring.service.AuditLogService;
 import com.flowguard.backend.modules.provider.service.ProviderCircuitBreaker;
 import com.flowguard.backend.modules.provider.service.ProviderCircuitBreaker.CircuitBreakerSnapshot;
@@ -217,9 +218,7 @@ public class RecoveryServiceImpl implements RecoveryService {
         entry.setResolutionNotes(request.resolutionNotes().trim());
         DeadLetterEntry saved = deadLetterEntryRepository.save(entry);
 
-        String actor = (request.actor() != null && !request.actor().isBlank())
-                ? request.actor().trim()
-                : "OPERATOR";
+        String actor = AuditActorResolver.resolveApiActor("RECOVERY_API");
         String correlationId = MDC.get(CorrelationIdFilter.CORRELATION_ID_MDC_KEY);
         if (correlationId == null || correlationId.isBlank()) {
             correlationId = UUID.randomUUID().toString();

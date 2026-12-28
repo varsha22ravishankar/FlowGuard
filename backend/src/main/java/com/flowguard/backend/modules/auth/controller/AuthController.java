@@ -36,6 +36,13 @@ public class AuthController {
                 .body(ApiResponse.ok(authService.register(request), Instant.now(clock)));
     }
 
+    @PostMapping("/admin/users")
+    public ResponseEntity<ApiResponse<UserProfileResponse>> provisionUserByAdmin(
+            @Valid @RequestBody RegisterRequest request) {
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(ApiResponse.ok(authService.provisionUserByAdmin(request), Instant.now(clock)));
+    }
+
     @PostMapping("/login")
     public ResponseEntity<ApiResponse<AuthResponse>> login(@Valid @RequestBody LoginRequest request) {
         return ResponseEntity.ok(ApiResponse.ok(authService.login(request), Instant.now(clock)));

@@ -77,13 +77,12 @@ class MonitoringAndAuthIntegrationTest {
                                   "username": "%s",
                                   "email": "%s@flowguard.local",
                                   "password": "StrongPassword!123",
-                                  "fullName": "FlowGuard Operator",
-                                  "role": "ADMIN"
+                                  "fullName": "FlowGuard Operator"
                                 }
                                 """.formatted(username, username)))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.data.accessToken").isNotEmpty())
-                .andExpect(jsonPath("$.data.user.role").value("ADMIN"));
+                .andExpect(jsonPath("$.data.user.role").value("OPERATOR"));
 
         MvcResult loginRes = mockMvc.perform(post("/api/v1/auth/login")
                         .contentType(MediaType.APPLICATION_JSON)

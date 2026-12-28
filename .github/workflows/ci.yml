@@ -74,6 +74,10 @@ jobs:
         working-directory: frontend
         run: npm install
 
+      - name: Run frontend Vitest unit tests
+        working-directory: frontend
+        run: npm test
+
       - name: TypeScript typecheck & Vite production build
         working-directory: frontend
         run: npm run build

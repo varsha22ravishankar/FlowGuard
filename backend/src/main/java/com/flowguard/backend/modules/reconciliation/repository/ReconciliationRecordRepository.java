@@ -21,4 +21,6 @@ public interface ReconciliationRecordRepository
     List<ReconciliationRecord> findByTransactionIdOrderByFlaggedAtDesc(UUID transactionId);
 
     List<ReconciliationRecord> findByStatusOrderByFlaggedAtAsc(ReconciliationStatus status);
+
+    long countByStatus(ReconciliationStatus status);
 }

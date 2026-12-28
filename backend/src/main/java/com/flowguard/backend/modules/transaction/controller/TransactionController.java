@@ -27,6 +27,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -53,6 +54,9 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/api/v1/transactions")
 @Validated
 public class TransactionController {
+
+    private static final Set<String> ALLOWED_SORT_FIELDS = Set.of(
+            "createdAt", "updatedAt", "amount", "status", "currency", "referenceCode", "retryCount");
 
     private final TransactionService transactionService;
     private final IdempotencyService idempotencyService;
@@ -99,7 +103,8 @@ public class TransactionController {
             @RequestParam(defaultValue = "desc") String sortDir) {
 
         Sort.Direction direction = parseSortDirection(sortDir);
-        Pageable pageable = PageRequest.of(page, size, Sort.by(direction, sortBy));
+        String validatedSortBy = validateSortField(sortBy);
+        Pageable pageable = PageRequest.of(page, size, Sort.by(direction, validatedSortBy));
         TransactionFilterCriteria criteria = new TransactionFilterCriteria(
                 status,
                 providerCode,
@@ -210,5 +215,14 @@ public class TransactionController {
         } catch (IllegalArgumentException ex) {
             throw new BadRequestException("sortDir must be either 'asc' or 'desc'");
         }
+    }
+
+    private String validateSortField(String sortBy) {
+        String trimmed = sortBy != null ? sortBy.trim() : "";
+        if (!ALLOWED_SORT_FIELDS.contains(trimmed)) {
+            throw new BadRequestException(
+                    "Invalid sortBy field '" + trimmed + "'. Allowed fields: " + ALLOWED_SORT_FIELDS);
+        }
+        return trimmed;
     }
 }

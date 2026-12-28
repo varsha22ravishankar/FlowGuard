@@ -70,12 +70,21 @@ flowguard:
     phase: "Phase 12 - Production-Ready Demonstration & Deployment"
   auth:
     enforce-jwt: ${AUTH_ENFORCE_JWT:false}
+    require-configured-secret: ${AUTH_REQUIRE_CONFIGURED_SECRET:false}
     jwt-secret: ${JWT_SECRET:}
     jwt-expiration-ms: ${JWT_EXPIRATION_MS:3600000}
+    bootstrap-admin:
+      username: ${BOOTSTRAP_ADMIN_USERNAME:}
+      email: ${BOOTSTRAP_ADMIN_EMAIL:admin@flowguard.local}
+      password: ${BOOTSTRAP_ADMIN_PASSWORD:}
+      full-name: ${BOOTSTRAP_ADMIN_FULL_NAME:FlowGuard Administrator}
   idempotency:
     ttl-hours: ${IDEMPOTENCY_TTL_HOURS:24}
     in-progress-wait-attempts: ${IDEMPOTENCY_WAIT_ATTEMPTS:20}
     in-progress-wait-ms: ${IDEMPOTENCY_WAIT_MS:25}
+    in-progress-stale-seconds: ${IDEMPOTENCY_STALE_SECONDS:60}
+    cleanup-enabled: ${IDEMPOTENCY_CLEANUP_ENABLED:false}
+    cleanup-fixed-delay-ms: ${IDEMPOTENCY_CLEANUP_DELAY_MS:300000}
   recovery:
     max-retry-attempts: ${RECOVERY_MAX_RETRY_ATTEMPTS:3}
     initial-backoff-ms: ${RECOVERY_INITIAL_BACKOFF_MS:1000}

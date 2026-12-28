@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { extractErrorMessage } from '../../../shared/api/axiosClient';
 import { recoveryApi } from '../../../shared/api/flowguardApi';
+import { useAuth } from '../../auth/AuthContext';
 import {
   EmptyState,
   ErrorBanner,
@@ -20,6 +21,7 @@ import type {
 import { formatAmount, formatDateTime } from '../../../shared/utils/formatters';
 
 export function RecoveryCenterPage() {
+  const { user } = useAuth();
   const [eligible, setEligible] = useState<EligibleRecoveryOverview | null>(null);
   const [dlqEntries, setDlqEntries] = useState<DeadLetterResponse[]>([]);
   const [breakers, setBreakers] = useState<CircuitBreakerSnapshot[]>([]);
@@ -102,7 +104,7 @@ export function RecoveryCenterPage() {
     setError(null);
     setBanner(null);
     try {
-      await recoveryApi.resolveDlq(dlqId, notes, 'CONSOLE_OPERATOR');
+      await recoveryApi.resolveDlq(dlqId, notes, user?.username);
       setBanner(`Dead Letter Queue entry ${dlqId.slice(0, 8)}… resolved.`);
       setResolveNotes((prev) => ({ ...prev, [dlqId]: '' }));
       await loadData();

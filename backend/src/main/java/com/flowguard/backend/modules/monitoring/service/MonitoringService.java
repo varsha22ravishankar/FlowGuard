@@ -8,6 +8,7 @@ import com.flowguard.backend.common.enums.TransactionStatus;
 import com.flowguard.backend.common.exception.BadRequestException;
 import com.flowguard.backend.common.exception.ResourceNotFoundException;
 import com.flowguard.backend.config.CorrelationIdFilter;
+import com.flowguard.backend.modules.auth.context.AuditActorResolver;
 import com.flowguard.backend.modules.cache.config.FlowGuardCacheConfig;
 import com.flowguard.backend.modules.monitoring.dto.AnomalyAlertResponse;
 import com.flowguard.backend.modules.monitoring.dto.CreateAnomalyAlertRequest;
@@ -30,6 +31,7 @@ import jakarta.persistence.criteria.Predicate;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
@@ -90,9 +92,7 @@ public class MonitoringService {
     @Transactional(readOnly = true)
     @Cacheable(cacheNames = FlowGuardCacheConfig.DASHBOARD_SUMMARY_CACHE, key = "'summary'")
     public DashboardSummaryResponse getDashboardSummary() {
-        List<Transaction> allTransactions = transactionRepository.findAll(Sort.by(Sort.Direction.ASC, "createdAt"));
-
-        long total = allTransactions.size();
+        long total = 0;
         long success = 0;
         long failed = 0;
         long pending = 0;
@@ -100,35 +100,41 @@ public class MonitoringService {
         long reconRequired = 0;
         BigDecimal totalVolume = BigDecimal.ZERO;
 
-        Map<String, TrendAccumulator> buckets = new TreeMap<>();
+        for (TransactionRepository.StatusAggregateProjection agg : transactionRepository.aggregateByStatus()) {
+            long count = agg.getCount();
+            BigDecimal volume = agg.getVolume() != null ? agg.getVolume() : BigDecimal.ZERO;
+            total += count;
+            totalVolume = totalVolume.add(volume);
 
-        for (Transaction tx : allTransactions) {
-            totalVolume = totalVolume.add(tx.getAmount());
-            String bucketKey = BUCKET_FORMAT.format(tx.getCreatedAt() != null ? tx.getCreatedAt() : Instant.now(clock));
-            TrendAccumulator acc = buckets.computeIfAbsent(bucketKey, k -> new TrendAccumulator());
-            acc.total++;
-            acc.volume = acc.volume.add(tx.getAmount());
-
-            switch (tx.getStatus()) {
-                case SUCCESS -> {
-                    success++;
-                    acc.success++;
-                }
-                case FAILED -> {
-                    failed++;
-                    acc.failed++;
-                }
-                case PENDING -> {
-                    pending++;
-                    acc.pending++;
-                }
-                case PROCESSING -> processing++;
-                case RECONCILIATION_REQUIRED -> {
-                    reconRequired++;
-                    acc.pending++;
-                }
+            switch (agg.getStatus()) {
+                case SUCCESS -> success += count;
+                case FAILED -> failed += count;
+                case PENDING -> pending += count;
+                case PROCESSING -> processing += count;
+                case RECONCILIATION_REQUIRED -> reconRequired += count;
                 case CREATED -> {
                     // counted in total
+                }
+            }
+        }
+
+        // Bounded 30-day scalar projection for hourly trends (avoids hydrating full entity graphs)
+        Instant now = Instant.now(clock);
+        Instant trendWindowStart = now.minus(Duration.ofDays(30));
+        Map<String, TrendAccumulator> buckets = new TreeMap<>();
+        for (TransactionRepository.TrendSampleProjection sample :
+                transactionRepository.findTrendSamplesSince(trendWindowStart)) {
+            Instant ts = sample.getCreatedAt() != null ? sample.getCreatedAt() : now;
+            BigDecimal amt = sample.getAmount() != null ? sample.getAmount() : BigDecimal.ZERO;
+            TrendAccumulator acc = buckets.computeIfAbsent(BUCKET_FORMAT.format(ts), k -> new TrendAccumulator());
+            acc.total++;
+            acc.volume = acc.volume.add(amt);
+            switch (sample.getStatus()) {
+                case SUCCESS -> acc.success++;
+                case FAILED -> acc.failed++;
+                case PENDING, RECONCILIATION_REQUIRED -> acc.pending++;
+                default -> {
+                    // CREATED / PROCESSING counted in bucket total
                 }
             }
         }
@@ -137,11 +143,9 @@ public class MonitoringService {
                 ? BigDecimal.valueOf(success * 100.0).divide(BigDecimal.valueOf(total), 2, RoundingMode.HALF_UP)
                 : BigDecimal.ZERO;
 
-        long openDiscrepancies = reconciliationRecordRepository
-                .findByStatusOrderByFlaggedAtAsc(ReconciliationStatus.OPEN).size();
+        long openDiscrepancies = reconciliationRecordRepository.countByStatus(ReconciliationStatus.OPEN);
         long openAlerts = anomalyAlertRepository.countByStatus(AnomalyAlertStatus.OPEN);
-        long openDlq = deadLetterEntryRepository
-                .findByStatusOrderByDeadLetteredAtDesc(DeadLetterStatus.OPEN).size();
+        long openDlq = deadLetterEntryRepository.countByStatus(DeadLetterStatus.OPEN);
 
         List<TransactionTrendPoint> trends = buckets.entrySet().stream()
                 .map(e -> new TransactionTrendPoint(
@@ -263,7 +267,7 @@ public class MonitoringService {
         details.put("alertId", saved.getId().toString());
         details.put("status", targetStatus.name());
         auditLogService.record(
-                (actor != null && !actor.isBlank()) ? actor.trim() : "OPERATOR",
+                AuditActorResolver.resolveApiActor("MONITORING_API"),
                 "ANOMALY_ALERT_" + targetStatus.name(),
                 "AnomalyAlert",
                 saved.getId(),

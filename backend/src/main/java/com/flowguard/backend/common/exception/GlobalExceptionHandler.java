@@ -11,6 +11,7 @@ import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
+import org.springframework.data.mapping.PropertyReferenceException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -86,6 +87,14 @@ public class GlobalExceptionHandler {
         String message = "Invalid value '" + ex.getValue() + "' for parameter '" + ex.getName() + "'";
         log.warn("{} (path={})", message, request.getRequestURI());
         return buildError(HttpStatus.BAD_REQUEST, "INVALID_PARAMETER", message, request, null);
+    }
+
+    @ExceptionHandler(PropertyReferenceException.class)
+    public ResponseEntity<ApiError> handleInvalidSortProperty(
+            PropertyReferenceException ex, HttpServletRequest request) {
+        String message = "Invalid sort field '" + ex.getPropertyName() + "'";
+        log.warn("{} (path={})", message, request.getRequestURI());
+        return buildError(HttpStatus.BAD_REQUEST, "INVALID_SORT_FIELD", message, request, null);
     }
 
     @ExceptionHandler(ObjectOptimisticLockingFailureException.class)

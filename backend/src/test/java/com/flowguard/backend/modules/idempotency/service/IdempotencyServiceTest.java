@@ -130,7 +130,7 @@ class IdempotencyServiceTest {
         SamplePayload original = new SamplePayload(UUID.randomUUID(), "FG-TXN-ORIG");
 
         IdempotencyRecord existing = new IdempotencyRecord(
-                "idem-dup-1", fp.sha256Hex(), "POST /api/v1/transactions", IdempotencyStatus.COMPLETED, FIXED_NOW);
+                "idem-dup-1", fp.sha256Hex(), "POST /api/v1/transactions", IdempotencyStatus.COMPLETED, FIXED_NOW.plusSeconds(3600));
         existing.setResponseHttpStatus(201);
         existing.setResponsePayload(objectMapper.writeValueAsString(original));
 
@@ -165,7 +165,7 @@ class IdempotencyServiceTest {
                 "different-hash-from-original-request",
                 "POST /api/v1/transactions",
                 IdempotencyStatus.COMPLETED,
-                FIXED_NOW);
+                FIXED_NOW.plusSeconds(3600));
 
         when(idempotencyStore.claim(eq("idem-conflict-1"), anyString(), anyString(), anyString(), any()))
                 .thenThrow(new DataIntegrityViolationException("uq_idempotency_records_key"));
@@ -191,9 +191,9 @@ class IdempotencyServiceTest {
         SamplePayload original = new SamplePayload(UUID.randomUUID(), "FG-TXN-RACE");
 
         IdempotencyRecord inProgress = new IdempotencyRecord(
-                "idem-race-1", fp.sha256Hex(), "POST /api/v1/transactions", IdempotencyStatus.IN_PROGRESS, FIXED_NOW);
+                "idem-race-1", fp.sha256Hex(), "POST /api/v1/transactions", IdempotencyStatus.IN_PROGRESS, FIXED_NOW.plusSeconds(3600));
         IdempotencyRecord completed = new IdempotencyRecord(
-                "idem-race-1", fp.sha256Hex(), "POST /api/v1/transactions", IdempotencyStatus.COMPLETED, FIXED_NOW);
+                "idem-race-1", fp.sha256Hex(), "POST /api/v1/transactions", IdempotencyStatus.COMPLETED, FIXED_NOW.plusSeconds(3600));
         completed.setResponseHttpStatus(201);
         completed.setResponsePayload(objectMapper.writeValueAsString(original));
 
@@ -214,7 +214,7 @@ class IdempotencyServiceTest {
         when(idempotencyStore.claim(eq("idem-stuck-1"), anyString(), anyString(), anyString(), any()))
                 .thenThrow(new DataIntegrityViolationException("uq_idempotency_records_key"));
         IdempotencyRecord stuck = new IdempotencyRecord(
-                "idem-stuck-1", fp.sha256Hex(), "POST /api/v1/transactions", IdempotencyStatus.IN_PROGRESS, FIXED_NOW);
+                "idem-stuck-1", fp.sha256Hex(), "POST /api/v1/transactions", IdempotencyStatus.IN_PROGRESS, FIXED_NOW.plusSeconds(3600));
         when(idempotencyStore.findWithTransaction("idem-stuck-1")).thenReturn(Optional.of(stuck));
 
         assertThatThrownBy(() -> idempotencyService.execute(

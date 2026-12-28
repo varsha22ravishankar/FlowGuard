@@ -480,3 +480,25 @@ export interface AuthResponse {
   expiresAt: string;
   user: UserProfileResponse;
 }
+
+export interface MessagingStatusResponse {
+  kafkaEnabled: boolean;
+  outboxRelayEnabled: boolean;
+  redisEnabled: boolean;
+  recoveryLockBackend: string;
+  consumerGroup: string;
+  topics: string[];
+  outboxPendingCount: number;
+  outboxPublishedCount: number;
+  outboxFailedCount: number;
+  processedKafkaEventsCount: number;
+}
+
+export interface OutboxRelaySummary {
+  executedAt: string;
+  polledCount: number;
+  publishedCount: number;
+  failedCount: number;
+  skippedOrderingCount: number;
+  remainingPending: number;
+}

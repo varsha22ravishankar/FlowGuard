@@ -93,6 +93,28 @@ public class IdempotencyStore {
     }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public boolean deleteIfExpired(UUID recordId, Instant now) {
+        int deleted = idempotencyRecordRepository.deleteIfExpired(recordId, now);
+        idempotencyRecordRepository.flush();
+        return deleted > 0;
+    }
+
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public boolean releaseStaleInProgress(UUID recordId, Instant staleBefore) {
+        int deleted = idempotencyRecordRepository.deleteIfStaleInProgress(
+                recordId, IdempotencyStatus.IN_PROGRESS, staleBefore);
+        idempotencyRecordRepository.flush();
+        return deleted > 0;
+    }
+
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public int purgeExpired(Instant cutoff) {
+        int deleted = idempotencyRecordRepository.deleteAllExpiredBefore(cutoff);
+        idempotencyRecordRepository.flush();
+        return deleted;
+    }
+
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void recordTransactionEvent(UUID transactionId, EventType eventType, String details) {
         if (transactionId == null) {
             return;

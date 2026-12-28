@@ -4,8 +4,10 @@ import {
   ArrowRight,
   CheckCircle2,
   Clock,
+  Radio,
   RefreshCw,
   Scale,
+  Send,
   Server,
   XCircle,
 } from 'lucide-react';
@@ -21,15 +23,23 @@ import {
   YAxis,
 } from 'recharts';
 import { extractErrorMessage } from '../../../shared/api/axiosClient';
-import { monitoringApi } from '../../../shared/api/flowguardApi';
+import { messagingApi, monitoringApi } from '../../../shared/api/flowguardApi';
 import { MetricCard } from '../../../shared/components/MetricCard';
-import { EmptyState, ErrorBanner, LoadingState } from '../../../shared/components/StateFeedback';
+import {
+  EmptyState,
+  ErrorBanner,
+  LoadingState,
+  SuccessBanner,
+} from '../../../shared/components/StateFeedback';
 import { StatusBadge } from '../../../shared/components/StatusBadge';
-import type { DashboardSummaryResponse } from '../../../shared/types/api';
+import type { DashboardSummaryResponse, MessagingStatusResponse } from '../../../shared/types/api';
 import { formatAmount, formatDateTime, formatPercent } from '../../../shared/utils/formatters';
 
 export function OverviewDashboardPage() {
   const [data, setData] = useState<DashboardSummaryResponse | null>(null);
+  const [messagingStatus, setMessagingStatus] = useState<MessagingStatusResponse | null>(null);
+  const [relaying, setRelaying] = useState(false);
+  const [banner, setBanner] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -37,14 +47,35 @@ export function OverviewDashboardPage() {
     setLoading(true);
     setError(null);
     try {
-      const summary = await monitoringApi.getDashboard();
+      const [summary, msgStatus] = await Promise.all([
+        monitoringApi.getDashboard(),
+        messagingApi.getStatus(),
+      ]);
       setData(summary);
+      setMessagingStatus(msgStatus);
     } catch (err) {
       setError(extractErrorMessage(err));
     } finally {
       setLoading(false);
     }
   }, []);
+
+  const handleRelayOutbox = async () => {
+    setRelaying(true);
+    setError(null);
+    setBanner(null);
+    try {
+      const res = await messagingApi.relayOutbox();
+      setBanner(
+        `Outbox relay complete: ${res.publishedCount} published, ${res.failedCount} failed, ${res.remainingPending} pending.`,
+      );
+      await loadDashboard();
+    } catch (err) {
+      setError(extractErrorMessage(err));
+    } finally {
+      setRelaying(false);
+    }
+  };
 
   useEffect(() => {
     void loadDashboard();
@@ -75,6 +106,7 @@ export function OverviewDashboardPage() {
         </div>
       </div>
 
+      {banner && <SuccessBanner message={banner} onDismiss={() => setBanner(null)} />}
       {error && <ErrorBanner message={error} onRetry={() => void loadDashboard()} />}
 
       {loading && !data ? (
@@ -126,6 +158,72 @@ export function OverviewDashboardPage() {
               accent={data.openAlerts > 0 ? 'rose' : 'emerald'}
             />
           </section>
+
+          {/* Event-Driven Messaging & Outbox Status */}
+          {messagingStatus && (
+            <section className="fg-card p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5">
+                  <Radio className="h-4 w-4 text-sky-400" aria-hidden="true" />
+                  <div>
+                    <h2 className="text-base font-semibold text-white">
+                      Event-Driven Messaging &amp; Transactional Outbox
+                    </h2>
+                    <p className="text-xs text-slate-400">
+                      Kafka broker relay, Redis temporary coordination ({messagingStatus.recoveryLockBackend}), and durable consumer progress
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  disabled={relaying || !messagingStatus.kafkaEnabled}
+                  onClick={() => void handleRelayOutbox()}
+                  className="fg-btn-secondary text-xs"
+                >
+                  <Send className="h-3.5 w-3.5" aria-hidden="true" />
+                  {relaying ? 'Relaying...' : 'Relay Outbox Now'}
+                </button>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 text-xs tabular-nums">
+                <div className="rounded-lg border border-slate-800 bg-navy-950/70 p-3">
+                  <p className="text-slate-400">Kafka Messaging</p>
+                  <p className="mt-1 font-mono font-semibold text-white">
+                    {messagingStatus.kafkaEnabled ? 'ENABLED' : 'DISABLED'}
+                  </p>
+                </div>
+                <div className="rounded-lg border border-slate-800 bg-navy-950/70 p-3">
+                  <p className="text-slate-400">Redis Coordination</p>
+                  <p className="mt-1 font-mono font-semibold text-white">
+                    {messagingStatus.redisEnabled ? 'ENABLED' : 'FALLBACK'}
+                  </p>
+                </div>
+                <div className="rounded-lg border border-slate-800 bg-navy-950/70 p-3">
+                  <p className="text-slate-400">Outbox Pending</p>
+                  <p className="mt-1 font-mono text-base font-semibold text-amber-300">
+                    {messagingStatus.outboxPendingCount}
+                  </p>
+                </div>
+                <div className="rounded-lg border border-slate-800 bg-navy-950/70 p-3">
+                  <p className="text-slate-400">Outbox Published</p>
+                  <p className="mt-1 font-mono text-base font-semibold text-emerald-400">
+                    {messagingStatus.outboxPublishedCount}
+                  </p>
+                </div>
+                <div className="rounded-lg border border-slate-800 bg-navy-950/70 p-3">
+                  <p className="text-slate-400">Outbox Failed</p>
+                  <p className="mt-1 font-mono text-base font-semibold text-rose-400">
+                    {messagingStatus.outboxFailedCount}
+                  </p>
+                </div>
+                <div className="rounded-lg border border-slate-800 bg-navy-950/70 p-3">
+                  <p className="text-slate-400">Consumed Events</p>
+                  <p className="mt-1 font-mono text-base font-semibold text-sky-300">
+                    {messagingStatus.processedKafkaEventsCount}
+                  </p>
+                </div>
+              </div>
+            </section>
+          )}
 
           {/* Charts + Provider Health */}
           <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">

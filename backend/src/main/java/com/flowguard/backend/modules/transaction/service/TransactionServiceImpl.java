@@ -11,6 +11,7 @@ import com.flowguard.backend.common.exception.ProviderUnavailableException;
 import com.flowguard.backend.common.exception.ResourceNotFoundException;
 import com.flowguard.backend.common.response.PagedResponse;
 import com.flowguard.backend.config.CorrelationIdFilter;
+import com.flowguard.backend.modules.auth.context.AuditActorResolver;
 import com.flowguard.backend.modules.monitoring.dto.AuditLogResponse;
 import com.flowguard.backend.modules.monitoring.dto.OutboxEventResponse;
 import com.flowguard.backend.modules.monitoring.service.AuditLogService;
@@ -221,9 +222,7 @@ public class TransactionServiceImpl implements TransactionService {
 
         Transaction saved = transactionRepository.save(transaction);
 
-        String actor = (request.actor() != null && !request.actor().isBlank())
-                ? request.actor().trim()
-                : "SYSTEM";
+        String actor = AuditActorResolver.resolveApiActor("SYSTEM_API");
         String correlationId = resolveCorrelationId();
         String details = buildTransitionDetails(request);
 

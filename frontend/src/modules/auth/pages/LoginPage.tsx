@@ -1,22 +1,22 @@
 import { ArrowRight, LogIn, ShieldCheck, UserPlus } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { extractErrorMessage } from '../../../shared/api/axiosClient';
 import { ErrorBanner, SuccessBanner } from '../../../shared/components/StateFeedback';
 import { StatusBadge } from '../../../shared/components/StatusBadge';
-import type { UserRole } from '../../../shared/types/api';
 import { useAuth } from '../AuthContext';
 
 export function LoginPage() {
   const { user, isAuthenticated, login, register, logout } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
+  const redirectTarget = (location.state as { from?: string } | null)?.from || '/';
 
   const [mode, setMode] = useState<'login' | 'register'>('login');
   const [usernameOrEmail, setUsernameOrEmail] = useState('');
   const [password, setPassword] = useState('');
   const [email, setEmail] = useState('');
   const [fullName, setFullName] = useState('');
-  const [role, setRole] = useState<UserRole>('OPERATOR');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
@@ -29,17 +29,16 @@ export function LoginPage() {
     try {
       if (mode === 'login') {
         await login(usernameOrEmail, password);
-        navigate('/');
+        navigate(redirectTarget, { replace: true });
       } else {
         await register({
           username: usernameOrEmail,
           email,
           password,
           fullName,
-          role,
         });
         setSuccess('Operator account registered and authenticated.');
-        navigate('/');
+        navigate(redirectTarget, { replace: true });
       }
     } catch (err) {
       setError(extractErrorMessage(err));
@@ -143,32 +142,24 @@ export function LoginPage() {
                       className="fg-input"
                     />
                   </div>
-                  <div className="grid grid-cols-2 gap-3">
-                    <div>
-                      <label className="block text-xs font-medium text-slate-300 mb-1">
-                        Full Name
-                      </label>
-                      <input
-                        type="text"
-                        required
-                        value={fullName}
-                        onChange={(e) => setFullName(e.target.value)}
-                        placeholder="Alice Operator"
-                        className="fg-input"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-xs font-medium text-slate-300 mb-1">Role</label>
-                      <select
-                        value={role}
-                        onChange={(e) => setRole(e.target.value as UserRole)}
-                        className="fg-select w-full"
-                      >
-                        <option value="OPERATOR">OPERATOR</option>
-                        <option value="ADMIN">ADMIN</option>
-                      </select>
-                    </div>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-300 mb-1">
+                      Full Name
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={fullName}
+                      onChange={(e) => setFullName(e.target.value)}
+                      placeholder="Alice Operator"
+                      className="fg-input"
+                    />
                   </div>
+                  <p className="rounded-lg border border-slate-800 bg-navy-950/70 px-3 py-2 text-[11px] text-slate-400">
+                    Public registration assigns the <span className="font-mono text-sky-300">OPERATOR</span> role.
+                    Privileged <span className="font-mono text-slate-200">ADMIN</span> accounts are provisioned via
+                    secure bootstrap or an existing administrator.
+                  </p>
                 </>
               )}
 
@@ -198,12 +189,6 @@ export function LoginPage() {
                 )}
               </button>
             </form>
-
-            <div className="border-t border-slate-800 pt-4 text-center">
-              <Link to="/" className="text-xs text-slate-400 hover:text-sky-300">
-                Continue to Operations Console →
-              </Link>
-            </div>
           </div>
         )}
       </div>

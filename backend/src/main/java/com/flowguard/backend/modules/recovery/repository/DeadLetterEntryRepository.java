@@ -20,4 +20,6 @@ public interface DeadLetterEntryRepository extends JpaRepository<DeadLetterEntry
 
     @EntityGraph(attributePaths = {"transaction", "paymentProvider"})
     List<DeadLetterEntry> findAllByOrderByDeadLetteredAtDesc();
+
+    long countByStatus(DeadLetterStatus status);
 }

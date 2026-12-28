@@ -1,7 +1,11 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
 import { authApi } from '../../shared/api/flowguardApi';
-import { getStoredToken, setStoredToken } from '../../shared/api/axiosClient';
-import type { UserProfileResponse, UserRole } from '../../shared/types/api';
+import {
+  getStoredToken,
+  setStoredToken,
+  UNAUTHORIZED_EVENT,
+} from '../../shared/api/axiosClient';
+import type { UserProfileResponse } from '../../shared/types/api';
 
 interface AuthContextValue {
   user: UserProfileResponse | null;
@@ -13,7 +17,6 @@ interface AuthContextValue {
     email: string;
     password: string;
     fullName: string;
-    role: UserRole;
   }) => Promise<void>;
   logout: () => void;
 }
@@ -54,6 +57,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
+  // Automatically clear stale auth state whenever Axios receives a 401 UNAUTHORIZED response
+  useEffect(() => {
+    const onUnauthorized = () => {
+      setStoredToken(null);
+      setUser(null);
+    };
+    window.addEventListener(UNAUTHORIZED_EVENT, onUnauthorized);
+    return () => {
+      window.removeEventListener(UNAUTHORIZED_EVENT, onUnauthorized);
+    };
+  }, []);
+
   const login = useCallback(async (usernameOrEmail: string, password: string) => {
     const res = await authApi.login(usernameOrEmail, password);
     setStoredToken(res.accessToken);
@@ -66,8 +81,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       email: string;
       password: string;
       fullName: string;
-      role: UserRole;
     }) => {
+      // Public self-registration strictly defaults to OPERATOR on the backend
       const res = await authApi.register(payload);
       setStoredToken(res.accessToken);
       setUser(res.user);

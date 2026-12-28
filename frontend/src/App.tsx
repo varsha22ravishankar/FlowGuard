@@ -1,6 +1,7 @@
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { AppShell } from './app/layout/AppShell';
 import { AuthProvider } from './modules/auth/AuthContext';
+import { ProtectedRoute } from './modules/auth/ProtectedRoute';
 import { LoginPage } from './modules/auth/pages/LoginPage';
 import { AlertsAndAnomaliesPage } from './modules/monitoring/pages/AlertsAndAnomaliesPage';
 import { AuditLogsPage } from './modules/monitoring/pages/AuditLogsPage';
@@ -20,19 +21,21 @@ export default function App() {
           <Route
             path="/*"
             element={
-              <AppShell>
-                <Routes>
-                  <Route path="/" element={<OverviewDashboardPage />} />
-                  <Route path="/transactions" element={<TransactionsPage />} />
-                  <Route path="/transactions/:id" element={<TransactionDetailsPage />} />
-                  <Route path="/providers" element={<PaymentProvidersPage />} />
-                  <Route path="/recovery" element={<RecoveryCenterPage />} />
-                  <Route path="/reconciliation" element={<ReconciliationPage />} />
-                  <Route path="/alerts" element={<AlertsAndAnomaliesPage />} />
-                  <Route path="/audit-logs" element={<AuditLogsPage />} />
-                  <Route path="*" element={<Navigate to="/" replace />} />
-                </Routes>
-              </AppShell>
+              <ProtectedRoute>
+                <AppShell>
+                  <Routes>
+                    <Route path="/" element={<OverviewDashboardPage />} />
+                    <Route path="/transactions" element={<TransactionsPage />} />
+                    <Route path="/transactions/:id" element={<TransactionDetailsPage />} />
+                    <Route path="/providers" element={<PaymentProvidersPage />} />
+                    <Route path="/recovery" element={<RecoveryCenterPage />} />
+                    <Route path="/reconciliation" element={<ReconciliationPage />} />
+                    <Route path="/alerts" element={<AlertsAndAnomaliesPage />} />
+                    <Route path="/audit-logs" element={<AuditLogsPage />} />
+                    <Route path="*" element={<Navigate to="/" replace />} />
+                  </Routes>
+                </AppShell>
+              </ProtectedRoute>
             }
           />
         </Routes>

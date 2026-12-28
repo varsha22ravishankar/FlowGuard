@@ -17,7 +17,9 @@ import type {
   EligibleRecoveryOverview,
   EventType,
   HealthStatusResponse,
+  MessagingStatusResponse,
   OutboxEventResponse,
+  OutboxRelaySummary,
   PagedResponse,
   PaymentProviderResponse,
   ProviderHealthResponse,
@@ -366,7 +368,14 @@ export const authApi = {
     email: string;
     password: string;
     fullName: string;
-    role: UserRole;
+    role?: UserRole;
   }) => unwrapApi(axiosClient.post<ApiResponse<AuthResponse>>('/api/v1/auth/register', payload)),
   me: () => unwrapApi(axiosClient.get<ApiResponse<UserProfileResponse>>('/api/v1/auth/me')),
+};
+
+export const messagingApi = {
+  getStatus: () =>
+    unwrapApi(axiosClient.get<ApiResponse<MessagingStatusResponse>>('/api/v1/messaging/status')),
+  relayOutbox: () =>
+    unwrapApi(axiosClient.post<ApiResponse<OutboxRelaySummary>>('/api/v1/messaging/outbox/relay')),
 };

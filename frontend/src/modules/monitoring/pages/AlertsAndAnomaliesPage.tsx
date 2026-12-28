@@ -13,6 +13,7 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { extractErrorMessage } from '../../../shared/api/axiosClient';
 import { alertsApi, providersApi } from '../../../shared/api/flowguardApi';
+import { useAuth } from '../../auth/AuthContext';
 import {
   EmptyState,
   ErrorBanner,
@@ -49,6 +50,7 @@ function parseAlertMetadata(raw?: string): ParsedAlertMetadata | null {
 }
 
 export function AlertsAndAnomaliesPage() {
+  const { user } = useAuth();
   const [alerts, setAlerts] = useState<AnomalyAlertResponse[]>([]);
   const [providers, setProviders] = useState<PaymentProviderResponse[]>([]);
   const [aiStatus, setAiStatus] = useState<AiServiceStatusResponse | null>(null);
@@ -133,13 +135,13 @@ export function AlertsAndAnomaliesPage() {
     setBanner(null);
     try {
       if (action === 'ack') {
-        await alertsApi.acknowledge(id, 'CONSOLE_OPERATOR');
+        await alertsApi.acknowledge(id, user?.username);
         setBanner('Alert acknowledged.');
       } else if (action === 'resolve') {
-        await alertsApi.resolve(id, 'RESOLVED', 'CONSOLE_OPERATOR');
+        await alertsApi.resolve(id, 'RESOLVED', user?.username);
         setBanner('Alert marked RESOLVED.');
       } else {
-        await alertsApi.resolve(id, 'FALSE_POSITIVE', 'CONSOLE_OPERATOR');
+        await alertsApi.resolve(id, 'FALSE_POSITIVE', user?.username);
         setBanner('Alert marked FALSE_POSITIVE.');
       }
       await loadAlerts();

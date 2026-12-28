@@ -82,9 +82,7 @@ public class OutboxKafkaRelayService {
 
         KafkaTemplate<String, String> template = kafkaTemplate.get();
         int batchSize = Math.max(1, Math.min(kafkaProperties.getOutboxBatchSize(), 200));
-        List<OutboxEvent> pendingEvents = outboxEventRepository
-                .findByStatusAndNextAttemptAtLessThanEqualOrderByCreatedAtAscSequenceNumberAsc(
-                        OutboxEventStatus.PENDING, now, PageRequest.of(0, batchSize));
+        List<OutboxEvent> pendingEvents = outboxEventRepository.findPendingForUpdateSkipLocked(now, batchSize);
 
         int published = 0;
         int failed = 0;

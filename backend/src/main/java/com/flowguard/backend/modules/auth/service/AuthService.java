@@ -2,9 +2,12 @@ package com.flowguard.backend.modules.auth.service;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.flowguard.backend.common.enums.UserRole;
 import com.flowguard.backend.common.exception.BadRequestException;
+import com.flowguard.backend.common.exception.ForbiddenException;
 import com.flowguard.backend.common.exception.UnauthorizedException;
 import com.flowguard.backend.config.CorrelationIdFilter;
+import com.flowguard.backend.modules.auth.context.AuthenticatedUserContext;
 import com.flowguard.backend.modules.auth.dto.AuthResponse;
 import com.flowguard.backend.modules.auth.dto.LoginRequest;
 import com.flowguard.backend.modules.auth.dto.RegisterRequest;
@@ -18,6 +21,7 @@ import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Instant;
+import java.util.Arrays;
 import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -27,7 +31,9 @@ import javax.crypto.SecretKeyFactory;
 import javax.crypto.spec.PBEKeySpec;
 import javax.crypto.spec.SecretKeySpec;
 import org.slf4j.MDC;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.env.Environment;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -51,13 +57,45 @@ public class AuthService {
     private final long jwtExpirationMs;
     private final SecureRandom secureRandom = new SecureRandom();
 
+    @Autowired
     public AuthService(
             UserRepository userRepository,
             AuditLogService auditLogService,
             ObjectMapper objectMapper,
             Clock clock,
+            Environment environment,
             @Value("${flowguard.auth.jwt-secret:}") String configuredSecret,
-            @Value("${flowguard.auth.jwt-expiration-ms:3600000}") long jwtExpirationMs) {
+            @Value("${flowguard.auth.jwt-expiration-ms:3600000}") long jwtExpirationMs,
+            @Value("${flowguard.auth.require-configured-secret:false}") boolean requireConfiguredSecret) {
+        this(
+                userRepository,
+                auditLogService,
+                objectMapper,
+                clock,
+                configuredSecret,
+                jwtExpirationMs,
+                requireConfiguredSecret || isProdProfileActive(environment));
+    }
+
+    /** Direct constructor supporting deterministic unit testing. */
+    public AuthService(
+            UserRepository userRepository,
+            AuditLogService auditLogService,
+            ObjectMapper objectMapper,
+            Clock clock,
+            String configuredSecret,
+            long jwtExpirationMs) {
+        this(userRepository, auditLogService, objectMapper, clock, configuredSecret, jwtExpirationMs, false);
+    }
+
+    public AuthService(
+            UserRepository userRepository,
+            AuditLogService auditLogService,
+            ObjectMapper objectMapper,
+            Clock clock,
+            String configuredSecret,
+            long jwtExpirationMs,
+            boolean requireConfiguredSecret) {
         this.userRepository = userRepository;
         this.auditLogService = auditLogService;
         this.objectMapper = objectMapper;
@@ -71,17 +109,84 @@ public class AuthService {
             }
             this.jwtSecretBytes = candidate;
         } else {
-            // Ephemeral per-process random 256-bit key when JWT_SECRET is unset (never hardcoded)
+            if (requireConfiguredSecret) {
+                throw new IllegalStateException(
+                        "JWT_SECRET must be explicitly configured (>= 32 bytes) when running in production");
+            }
+            // Ephemeral per-process random 256-bit key in dev/test when JWT_SECRET is unset
             byte[] generated = new byte[32];
             secureRandom.nextBytes(generated);
             this.jwtSecretBytes = generated;
         }
     }
 
+    private static boolean isProdProfileActive(Environment environment) {
+        if (environment == null) {
+            return false;
+        }
+        return Arrays.stream(environment.getActiveProfiles())
+                .anyMatch(p -> "prod".equalsIgnoreCase(p) || "production".equalsIgnoreCase(p));
+    }
+
+    /**
+     * Public self-registration endpoint.
+     *
+     * <p><strong>Security invariant:</strong> Public self-registration ALWAYS assigns
+     * {@link UserRole#OPERATOR} and strictly forbids unauthenticated or non-ADMIN callers
+     * from requesting {@link UserRole#ADMIN}.</p>
+     */
     @Transactional
     public AuthResponse register(RegisterRequest request) {
-        String username = request.username().trim();
-        String email = request.email().trim().toLowerCase();
+        UserRole requestedRole = request.role() != null ? request.role() : UserRole.OPERATOR;
+        if (requestedRole == UserRole.ADMIN) {
+            boolean callerIsAdmin = AuthenticatedUserContext.current()
+                    .map(u -> u.role() == UserRole.ADMIN)
+                    .orElse(false);
+            if (!callerIsAdmin) {
+                throw new ForbiddenException(
+                        "Public self-registration cannot assign ADMIN role; contact an existing ADMIN or use bootstrap configuration");
+            }
+        }
+
+        String actor = AuthenticatedUserContext.current()
+                .map(UserProfileResponse::username)
+                .orElse(request.username().trim());
+        User saved = provisionUserInternal(
+                request.username(), request.email(), request.password(), request.fullName(), requestedRole, actor);
+        return issueToken(saved, Instant.now(clock));
+    }
+
+    /**
+     * Privileged user provisioning restricted strictly to authenticated {@link UserRole#ADMIN} principals.
+     */
+    @Transactional
+    public UserProfileResponse provisionUserByAdmin(RegisterRequest request) {
+        UserProfileResponse principal = AuthenticatedUserContext.current()
+                .orElseThrow(() -> new UnauthorizedException("Authentication is required to provision users"));
+        if (principal.role() != UserRole.ADMIN) {
+            throw new ForbiddenException("Only ADMIN users may provision privileged accounts");
+        }
+        UserRole assignedRole = request.role() != null ? request.role() : UserRole.OPERATOR;
+        User saved = provisionUserInternal(
+                request.username(),
+                request.email(),
+                request.password(),
+                request.fullName(),
+                assignedRole,
+                principal.username());
+        return UserProfileResponse.fromEntity(saved);
+    }
+
+    @Transactional
+    User provisionUserInternal(
+            String rawUsername,
+            String rawEmail,
+            String rawPassword,
+            String rawFullName,
+            UserRole role,
+            String actor) {
+        String username = rawUsername.trim();
+        String email = rawEmail.trim().toLowerCase();
 
         if (userRepository.findByUsername(username).isPresent()) {
             throw new BadRequestException("Username is already registered: " + username);
@@ -91,20 +196,20 @@ public class AuthService {
         }
 
         Instant now = Instant.now(clock);
-        User user = new User(username, email, hashPassword(request.password()), request.fullName().trim(), request.role());
+        User user = new User(username, email, hashPassword(rawPassword), rawFullName.trim(), role);
         user.setLastLoginAt(now);
         User saved = userRepository.save(user);
 
         auditLogService.record(
-                saved.getUsername(),
+                actor,
                 "USER_REGISTERED",
                 "User",
                 saved.getId(),
                 resolveCorrelationId(),
-                Map.of("role", saved.getRole().name()),
+                Map.of("username", saved.getUsername(), "role", saved.getRole().name()),
                 now);
 
-        return issueToken(saved, now);
+        return saved;
     }
 
     @Transactional

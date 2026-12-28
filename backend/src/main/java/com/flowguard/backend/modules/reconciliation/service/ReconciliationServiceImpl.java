@@ -8,6 +8,7 @@ import com.flowguard.backend.common.enums.TransactionStatus;
 import com.flowguard.backend.common.exception.BadRequestException;
 import com.flowguard.backend.common.exception.ResourceNotFoundException;
 import com.flowguard.backend.config.CorrelationIdFilter;
+import com.flowguard.backend.modules.auth.context.AuditActorResolver;
 import com.flowguard.backend.modules.monitoring.service.AuditLogService;
 import com.flowguard.backend.modules.provider.entity.PaymentProvider;
 import com.flowguard.backend.modules.provider.repository.PaymentProviderRepository;
@@ -99,9 +100,7 @@ public class ReconciliationServiceImpl implements ReconciliationService {
                 : null;
         Instant windowStart = request != null ? request.windowStart() : null;
         Instant windowEnd = request != null ? request.windowEnd() : null;
-        String triggeredBy = (request != null && request.actor() != null && !request.actor().isBlank())
-                ? request.actor().trim()
-                : "RECONCILIATION_ENGINE";
+        String triggeredBy = AuditActorResolver.resolveApiActor("RECONCILIATION_ENGINE");
 
         if (windowStart != null && windowEnd != null && windowStart.isAfter(windowEnd)) {
             throw new BadRequestException("windowStart cannot be after windowEnd");
@@ -431,9 +430,7 @@ public class ReconciliationServiceImpl implements ReconciliationService {
         }
 
         Instant now = Instant.now(clock);
-        String actor = (request.actor() != null && !request.actor().isBlank())
-                ? request.actor().trim()
-                : "OPERATOR";
+        String actor = AuditActorResolver.resolveApiActor("RECONCILIATION_API");
         String correlationId = resolveCorrelationId();
 
         record.setStatus(request.resolutionStatus());

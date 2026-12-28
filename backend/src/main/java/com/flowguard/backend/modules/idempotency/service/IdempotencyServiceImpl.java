@@ -21,6 +21,7 @@ import java.util.function.Supplier;
 import java.util.regex.Pattern;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
@@ -41,9 +42,11 @@ public class IdempotencyServiceImpl implements IdempotencyService {
     private final ObjectMapper objectMapper;
     private final Clock clock;
     private final Duration ttl;
+    private final Duration inProgressStaleTimeout;
     private final int inProgressWaitAttempts;
     private final long inProgressWaitMs;
 
+    @Autowired
     public IdempotencyServiceImpl(
             IdempotencyStore idempotencyStore,
             RequestHashCalculator requestHashCalculator,
@@ -51,14 +54,28 @@ public class IdempotencyServiceImpl implements IdempotencyService {
             Clock clock,
             @Value("${flowguard.idempotency.ttl-hours:24}") long ttlHours,
             @Value("${flowguard.idempotency.in-progress-wait-attempts:20}") int inProgressWaitAttempts,
-            @Value("${flowguard.idempotency.in-progress-wait-ms:25}") long inProgressWaitMs) {
+            @Value("${flowguard.idempotency.in-progress-wait-ms:25}") long inProgressWaitMs,
+            @Value("${flowguard.idempotency.in-progress-stale-seconds:60}") long inProgressStaleSeconds) {
         this.idempotencyStore = idempotencyStore;
         this.requestHashCalculator = requestHashCalculator;
         this.objectMapper = objectMapper;
         this.clock = clock;
         this.ttl = Duration.ofHours(ttlHours);
+        this.inProgressStaleTimeout = Duration.ofSeconds(Math.max(1L, inProgressStaleSeconds));
         this.inProgressWaitAttempts = Math.max(1, inProgressWaitAttempts);
         this.inProgressWaitMs = Math.max(0L, inProgressWaitMs);
+    }
+
+    /** Convenience constructor preserving compatibility with existing unit tests. */
+    public IdempotencyServiceImpl(
+            IdempotencyStore idempotencyStore,
+            RequestHashCalculator requestHashCalculator,
+            ObjectMapper objectMapper,
+            Clock clock,
+            long ttlHours,
+            int inProgressWaitAttempts,
+            long inProgressWaitMs) {
+        this(idempotencyStore, requestHashCalculator, objectMapper, clock, ttlHours, inProgressWaitAttempts, inProgressWaitMs, 60L);
     }
 
     @Override
@@ -158,6 +175,16 @@ public class IdempotencyServiceImpl implements IdempotencyService {
             }
 
             IdempotencyRecord existing = existingOpt.get();
+            Instant now = Instant.now(clock);
+
+            // Enforce idempotency TTL expiration: safely purge expired key so caller can re-claim fresh
+            if (existing.getExpiresAt() != null && !existing.getExpiresAt().isAfter(now)) {
+                boolean deleted = idempotencyStore.deleteIfExpired(existing.getId(), now);
+                log.info("Expired idempotency key '{}' (expiredAt={}) purged={}; permitting fresh claim",
+                        key, existing.getExpiresAt(), deleted);
+                return Optional.empty();
+            }
+
             UUID txId = existing.getTransaction() != null ? existing.getTransaction().getId() : null;
 
             // Reject reuse of the same key with a different payload or endpoint immediately
@@ -182,6 +209,19 @@ public class IdempotencyServiceImpl implements IdempotencyService {
 
             if (existing.getStatus() == IdempotencyStatus.FAILED) {
                 throw new IdempotencyConflictException(key);
+            }
+
+            // Recover orphaned IN_PROGRESS claim left behind by an earlier process crash
+            Instant staleCutoff = now.minus(inProgressStaleTimeout);
+            if (existing.getStatus() == IdempotencyStatus.IN_PROGRESS
+                    && existing.getCreatedAt() != null
+                    && existing.getCreatedAt().isBefore(staleCutoff)) {
+                boolean recovered = idempotencyStore.releaseStaleInProgress(existing.getId(), staleCutoff);
+                if (recovered) {
+                    log.warn("Recovered stale IN_PROGRESS idempotency claim key={} createdAt={}",
+                            key, existing.getCreatedAt());
+                    return Optional.empty();
+                }
             }
 
             // Still IN_PROGRESS by concurrent winner thread: wait briefly before re-checking
