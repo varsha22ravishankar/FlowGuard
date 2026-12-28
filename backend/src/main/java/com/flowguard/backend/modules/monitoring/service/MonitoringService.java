@@ -8,6 +8,7 @@ import com.flowguard.backend.common.enums.TransactionStatus;
 import com.flowguard.backend.common.exception.BadRequestException;
 import com.flowguard.backend.common.exception.ResourceNotFoundException;
 import com.flowguard.backend.config.CorrelationIdFilter;
+import com.flowguard.backend.modules.cache.config.FlowGuardCacheConfig;
 import com.flowguard.backend.modules.monitoring.dto.AnomalyAlertResponse;
 import com.flowguard.backend.modules.monitoring.dto.CreateAnomalyAlertRequest;
 import com.flowguard.backend.modules.monitoring.dto.DashboardSummaryResponse;
@@ -39,6 +40,8 @@ import java.util.Map;
 import java.util.TreeMap;
 import java.util.UUID;
 import org.slf4j.MDC;
+import org.springframework.cache.annotation.CacheEvict;
+import org.springframework.cache.annotation.Cacheable;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
@@ -85,6 +88,7 @@ public class MonitoringService {
     }
 
     @Transactional(readOnly = true)
+    @Cacheable(cacheNames = FlowGuardCacheConfig.DASHBOARD_SUMMARY_CACHE, key = "'summary'")
     public DashboardSummaryResponse getDashboardSummary() {
         List<Transaction> allTransactions = transactionRepository.findAll(Sort.by(Sort.Direction.ASC, "createdAt"));
 
@@ -199,6 +203,7 @@ public class MonitoringService {
     }
 
     @Transactional
+    @CacheEvict(cacheNames = FlowGuardCacheConfig.DASHBOARD_SUMMARY_CACHE, allEntries = true)
     public AnomalyAlertResponse createAlert(CreateAnomalyAlertRequest request) {
         Transaction tx = null;
         if (request.transactionId() != null) {
@@ -239,6 +244,7 @@ public class MonitoringService {
     }
 
     @Transactional
+    @CacheEvict(cacheNames = FlowGuardCacheConfig.DASHBOARD_SUMMARY_CACHE, allEntries = true)
     public AnomalyAlertResponse updateAlertStatus(UUID alertId, AnomalyAlertStatus targetStatus, String actor) {
         AnomalyAlert alert = anomalyAlertRepository.findById(alertId)
                 .orElseThrow(() -> new ResourceNotFoundException("AnomalyAlert", alertId));

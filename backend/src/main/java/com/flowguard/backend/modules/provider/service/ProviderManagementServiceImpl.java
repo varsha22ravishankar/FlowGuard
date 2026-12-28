@@ -3,6 +3,7 @@ package com.flowguard.backend.modules.provider.service;
 import com.flowguard.backend.common.enums.ProviderOutcome;
 import com.flowguard.backend.common.exception.BadRequestException;
 import com.flowguard.backend.common.exception.ResourceNotFoundException;
+import com.flowguard.backend.modules.cache.config.FlowGuardCacheConfig;
 import com.flowguard.backend.modules.provider.dto.CreatePaymentProviderRequest;
 import com.flowguard.backend.modules.provider.dto.PaymentProviderResponse;
 import com.flowguard.backend.modules.provider.dto.ProviderHealthResponse;
@@ -16,6 +17,9 @@ import com.flowguard.backend.modules.provider.spi.ProviderHealthCheckResult;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.List;
+import org.springframework.cache.annotation.CacheEvict;
+import org.springframework.cache.annotation.Cacheable;
+import org.springframework.cache.annotation.Caching;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -40,6 +44,10 @@ public class ProviderManagementServiceImpl implements ProviderManagementService 
 
     @Override
     @Transactional
+    @Caching(evict = {
+        @CacheEvict(cacheNames = FlowGuardCacheConfig.PROVIDER_CATALOG_CACHE, allEntries = true),
+        @CacheEvict(cacheNames = FlowGuardCacheConfig.PROVIDER_HEALTH_CACHE, allEntries = true)
+    })
     public PaymentProviderResponse createProvider(CreatePaymentProviderRequest request) {
         String code = request.code().trim();
         if (paymentProviderRepository.findByCode(code).isPresent()) {
@@ -60,6 +68,7 @@ public class ProviderManagementServiceImpl implements ProviderManagementService 
 
     @Override
     @Transactional(readOnly = true)
+    @Cacheable(cacheNames = FlowGuardCacheConfig.PROVIDER_CATALOG_CACHE, key = "'all'")
     public List<PaymentProviderResponse> listProviders() {
         return paymentProviderRepository.findAll().stream()
                 .map(PaymentProviderResponse::fromEntity)
@@ -68,6 +77,7 @@ public class ProviderManagementServiceImpl implements ProviderManagementService 
 
     @Override
     @Transactional(readOnly = true)
+    @Cacheable(cacheNames = FlowGuardCacheConfig.PROVIDER_CATALOG_CACHE, key = "#code.trim()")
     public PaymentProviderResponse getProviderByCode(String code) {
         PaymentProvider entity = paymentProviderRepository.findByCode(code.trim())
                 .orElseThrow(() -> new ResourceNotFoundException("PaymentProvider", code));
@@ -76,6 +86,10 @@ public class ProviderManagementServiceImpl implements ProviderManagementService 
 
     @Override
     @Transactional
+    @Caching(evict = {
+        @CacheEvict(cacheNames = FlowGuardCacheConfig.PROVIDER_CATALOG_CACHE, allEntries = true),
+        @CacheEvict(cacheNames = FlowGuardCacheConfig.PROVIDER_HEALTH_CACHE, allEntries = true)
+    })
     public PaymentProviderResponse updateProvider(String code, UpdatePaymentProviderRequest request) {
         PaymentProvider entity = paymentProviderRepository.findByCode(code.trim())
                 .orElseThrow(() -> new ResourceNotFoundException("PaymentProvider", code));
@@ -107,6 +121,7 @@ public class ProviderManagementServiceImpl implements ProviderManagementService 
 
     @Override
     @Transactional(readOnly = true)
+    @Cacheable(cacheNames = FlowGuardCacheConfig.PROVIDER_HEALTH_CACHE, key = "#code.trim()")
     public ProviderHealthResponse getProviderHealth(String code) {
         PaymentProvider entity = paymentProviderRepository.findByCode(code.trim())
                 .orElseThrow(() -> new ResourceNotFoundException("PaymentProvider", code));
@@ -115,6 +130,7 @@ public class ProviderManagementServiceImpl implements ProviderManagementService 
 
     @Override
     @Transactional(readOnly = true)
+    @Cacheable(cacheNames = FlowGuardCacheConfig.PROVIDER_HEALTH_CACHE, key = "'all'")
     public List<ProviderHealthResponse> getAllProvidersHealth() {
         return paymentProviderRepository.findAll().stream()
                 .map(this::buildHealthResponse)

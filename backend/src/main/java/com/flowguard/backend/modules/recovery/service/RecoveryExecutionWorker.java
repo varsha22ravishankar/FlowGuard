@@ -11,6 +11,8 @@ import com.flowguard.backend.common.exception.AmbiguousTransactionStateException
 import com.flowguard.backend.common.exception.BadRequestException;
 import com.flowguard.backend.common.exception.ResourceNotFoundException;
 import com.flowguard.backend.config.CorrelationIdFilter;
+import com.flowguard.backend.modules.cache.config.FlowGuardRedisProperties;
+import com.flowguard.backend.modules.cache.lock.RecoveryCoordinationLock;
 import com.flowguard.backend.modules.monitoring.service.AuditLogService;
 import com.flowguard.backend.modules.provider.entity.PaymentProvider;
 import com.flowguard.backend.modules.provider.entity.ProviderResponse;
@@ -28,6 +30,7 @@ import com.flowguard.backend.modules.transaction.entity.Transaction;
 import com.flowguard.backend.modules.transaction.repository.TransactionRepository;
 import com.flowguard.backend.modules.transaction.service.TransactionEventService;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -64,6 +67,8 @@ public class RecoveryExecutionWorker {
     private final ExponentialBackoffPolicy backoffPolicy;
     private final TransactionEventService transactionEventService;
     private final AuditLogService auditLogService;
+    private final RecoveryCoordinationLock recoveryCoordinationLock;
+    private final FlowGuardRedisProperties redisProperties;
     private final ObjectMapper objectMapper;
     private final Clock clock;
 
@@ -76,6 +81,8 @@ public class RecoveryExecutionWorker {
             ExponentialBackoffPolicy backoffPolicy,
             TransactionEventService transactionEventService,
             AuditLogService auditLogService,
+            RecoveryCoordinationLock recoveryCoordinationLock,
+            FlowGuardRedisProperties redisProperties,
             ObjectMapper objectMapper,
             Clock clock) {
         this.transactionRepository = transactionRepository;
@@ -86,6 +93,8 @@ public class RecoveryExecutionWorker {
         this.backoffPolicy = backoffPolicy;
         this.transactionEventService = transactionEventService;
         this.auditLogService = auditLogService;
+        this.recoveryCoordinationLock = recoveryCoordinationLock;
+        this.redisProperties = redisProperties;
         this.objectMapper = objectMapper;
         this.clock = clock;
     }
@@ -141,31 +150,53 @@ public class RecoveryExecutionWorker {
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public RecoveryActionResult recoverTransaction(
             UUID transactionId, SimulationScenario scenarioOverride, boolean ignoreBackoffWindow) {
-        Transaction tx = transactionRepository.findByIdForUpdate(transactionId)
-                .orElseThrow(() -> new ResourceNotFoundException("Transaction", transactionId));
-
-        Instant now = Instant.now(clock);
-        String correlationId = resolveCorrelationId();
-
-        if (isUncertainStatus(tx.getStatus())) {
-            return verifyUncertainTransaction(tx, now, correlationId);
+        // Temporary distributed coordination lease (Redis SET NX PX) reduces cross-instance
+        // lock contention; PostgreSQL PESSIMISTIC_WRITE below remains the authoritative guard.
+        Duration leaseTtl = Duration.ofSeconds(redisProperties.getRecoveryLockTtlSeconds());
+        Optional<String> lockToken = recoveryCoordinationLock.tryAcquire(transactionId, leaseTtl);
+        if (lockToken.isEmpty()) {
+            log.info("Skipping recovery for txId={} — temporary coordination lease held by peer worker", transactionId);
+            return new RecoveryActionResult(
+                    transactionId,
+                    null,
+                    "DEFERRED_LOCKED_BY_PEER",
+                    null,
+                    null,
+                    null,
+                    null,
+                    null,
+                    "Recovery coordination lease is currently held by another worker instance");
         }
 
-        if (tx.getStatus() == TransactionStatus.FAILED) {
-            return executeFailedTransactionRecovery(tx, scenarioOverride, ignoreBackoffWindow, now, correlationId);
-        }
+        try {
+            Transaction tx = transactionRepository.findByIdForUpdate(transactionId)
+                    .orElseThrow(() -> new ResourceNotFoundException("Transaction", transactionId));
 
-        // Terminal SUCCESS or CREATED/PROCESSING: safe idempotent no-op (prevents concurrent double execution)
-        return new RecoveryActionResult(
-                tx.getId(),
-                tx.getReferenceCode(),
-                "NO_ACTION_REQUIRED",
-                tx.getStatus(),
-                null,
-                null,
-                null,
-                null,
-                "Transaction is in status " + tx.getStatus() + "; no recovery action needed");
+            Instant now = Instant.now(clock);
+            String correlationId = resolveCorrelationId();
+
+            if (isUncertainStatus(tx.getStatus())) {
+                return verifyUncertainTransaction(tx, now, correlationId);
+            }
+
+            if (tx.getStatus() == TransactionStatus.FAILED) {
+                return executeFailedTransactionRecovery(tx, scenarioOverride, ignoreBackoffWindow, now, correlationId);
+            }
+
+            // Terminal SUCCESS or CREATED/PROCESSING: safe idempotent no-op (prevents concurrent double execution)
+            return new RecoveryActionResult(
+                    tx.getId(),
+                    tx.getReferenceCode(),
+                    "NO_ACTION_REQUIRED",
+                    tx.getStatus(),
+                    null,
+                    null,
+                    null,
+                    null,
+                    "Transaction is in status " + tx.getStatus() + "; no recovery action needed");
+        } finally {
+            recoveryCoordinationLock.release(transactionId, lockToken.get());
+        }
     }
 
     private RecoveryActionResult verifyUncertainTransaction(

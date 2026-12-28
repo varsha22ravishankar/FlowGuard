@@ -16,5 +16,8 @@ public interface OutboxEventRepository extends JpaRepository<OutboxEvent, UUID> 
     List<OutboxEvent> findByStatusAndNextAttemptAtLessThanEqualOrderByCreatedAtAsc(
             OutboxEventStatus status, Instant now, Pageable pageable);
 
+    List<OutboxEvent> findByStatusAndNextAttemptAtLessThanEqualOrderByCreatedAtAscSequenceNumberAsc(
+            OutboxEventStatus status, Instant now, Pageable pageable);
+
     long countByStatus(OutboxEventStatus status);
 }

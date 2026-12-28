@@ -30,6 +30,18 @@ spring:
     serialization:
       write-dates-as-timestamps: false
     default-property-inclusion: non_null
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    listener:
+      auto-startup: ${KAFKA_ENABLED:false}
+    admin:
+      auto-create: ${KAFKA_ENABLED:false}
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
+      timeout: ${REDIS_TIMEOUT_MS:2000}ms
 
 server:
   port: ${SERVER_PORT:8080}
@@ -55,7 +67,7 @@ flowguard:
   app:
     name: FlowGuard
     version: ${APP_VERSION:0.1.0-SNAPSHOT}
-    phase: "Phase 10 - AI-Powered Anomaly Detection"
+    phase: "Phase 11 - Event-Driven Architecture (Kafka & Redis)"
   auth:
     jwt-secret: ${JWT_SECRET:}
     jwt-expiration-ms: ${JWT_EXPIRATION_MS:3600000}
@@ -81,3 +93,26 @@ flowguard:
     connect-timeout-ms: ${AI_SERVICE_CONNECT_TIMEOUT_MS:2000}
     read-timeout-ms: ${AI_SERVICE_READ_TIMEOUT_MS:5000}
     anomaly-threshold: ${AI_ANOMALY_THRESHOLD:0.65}
+  kafka:
+    enabled: ${KAFKA_ENABLED:false}
+    consumer-group: ${KAFKA_CONSUMER_GROUP:flowguard-event-processors}
+    outbox-relay-enabled: ${KAFKA_OUTBOX_RELAY_ENABLED:false}
+    outbox-relay-delay-ms: ${KAFKA_OUTBOX_RELAY_DELAY_MS:2000}
+    outbox-batch-size: ${KAFKA_OUTBOX_BATCH_SIZE:50}
+    outbox-max-retries: ${KAFKA_OUTBOX_MAX_RETRIES:5}
+    consumer-retry-attempts: ${KAFKA_CONSUMER_RETRY_ATTEMPTS:2}
+    consumer-retry-backoff-ms: ${KAFKA_CONSUMER_RETRY_BACKOFF_MS:200}
+    topics:
+      transaction-events: ${KAFKA_TOPIC_TX_EVENTS:flowguard.transactions.events}
+      recovery-events: ${KAFKA_TOPIC_RECOVERY_EVENTS:flowguard.transactions.recovery}
+      anomaly-events: ${KAFKA_TOPIC_ANOMALY_EVENTS:flowguard.transactions.anomalies}
+      dlt-suffix: ${KAFKA_TOPIC_DLT_SUFFIX:.dlt}
+      partitions: ${KAFKA_TOPIC_PARTITIONS:3}
+      replicas: ${KAFKA_TOPIC_REPLICAS:1}
+  redis:
+    enabled: ${REDIS_ENABLED:false}
+    cache:
+      provider-catalog-ttl-seconds: ${REDIS_CACHE_PROVIDER_TTL_SECONDS:60}
+      provider-health-ttl-seconds: ${REDIS_CACHE_HEALTH_TTL_SECONDS:15}
+      dashboard-summary-ttl-seconds: ${REDIS_CACHE_DASHBOARD_TTL_SECONDS:10}
+    recovery-lock-ttl-seconds: ${REDIS_RECOVERY_LOCK_TTL_SECONDS:30}
