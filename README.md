@@ -119,12 +119,41 @@ All credentials and service coordinates are externalized (never hardcoded). Copy
 | `DB_USERNAME`, `DB_PASSWORD` | *(required)* | PostgreSQL credentials |
 | `FLYWAY_ENABLED` / `JPA_DDL_AUTO` | `true` / `validate` | Flyway migrations (`V1`–`V8`) & Hibernate validation |
 | `AUTH_ENFORCE_JWT` | `false` (`true` in `prod`) | Enforces Bearer JWT auth on `/api/v1/**` |
-| `JWT_SECRET` | *(ephemeral if blank)* | HS256 secret (minimum 32 bytes when set) |
+| `JWT_SECRET` | *(ephemeral in dev; required in prod)* | HS256 secret (minimum 32 bytes when set) |
+| `BOOTSTRAP_ADMIN_ENABLED` | `true` (`dev`), `false` (`prod`) | Enables one-time env-driven initial `ADMIN` creation |
+| `BOOTSTRAP_ADMIN_USERNAME`, `BOOTSTRAP_ADMIN_PASSWORD` | *(unset)* | Local dev initial `ADMIN` credentials (`password >= 8` chars; never hardcoded) |
+| `BOOTSTRAP_ADMIN_EMAIL`, `BOOTSTRAP_ADMIN_FULL_NAME` | `admin@flowguard.local` | Initial `ADMIN` profile metadata |
 | `KAFKA_ENABLED` / `KAFKA_BOOTSTRAP_SERVERS` | `false` / `localhost:9092` | Enables Kafka outbox relay & consumers |
 | `KAFKA_OUTBOX_RELAY_ENABLED` | `false` | Enables background outbox polling scheduler |
 | `REDIS_ENABLED` / `REDIS_HOST` / `REDIS_PORT` | `false` / `localhost` / `6379` | Enables Redis telemetry caching & recovery locks |
 | `AI_SERVICE_ENABLED` / `AI_SERVICE_BASE_URL` | `true` / `http://localhost:8000` | Python FastAPI anomaly service integration |
 | `CORS_ALLOWED_ORIGINS` | `http://localhost:5173,http://localhost:3000` | Allowed frontend origins |
+
+---
+
+## Bootstrapping & Signing In as the Development ADMIN
+
+Public self-registration (`POST /api/v1/auth/register` and the Login page) strictly assigns the `OPERATOR` role so unauthenticated users can never escalate to `ADMIN`. Privileged operations—such as registering/updating payment providers (`POST/PATCH /api/v1/providers`), resetting circuit breakers, resolving DLQ/reconciliation entries, and manual transaction overrides—require an `ADMIN` account.
+
+To bootstrap your first local development `ADMIN` securely without hardcoding credentials:
+
+1. Create a local gitignored `.env` file from `.env.example`:
+   ```bash
+   cp .env.example .env
+   ```
+2. Set your chosen local development `ADMIN` credentials in `.env` (password must be at least 8 characters):
+   ```dotenv
+   BOOTSTRAP_ADMIN_ENABLED=true
+   BOOTSTRAP_ADMIN_USERNAME=flowguard_admin
+   BOOTSTRAP_ADMIN_EMAIL=admin@flowguard.local
+   BOOTSTRAP_ADMIN_PASSWORD=<choose-a-strong-local-password>
+   BOOTSTRAP_ADMIN_FULL_NAME=FlowGuard Administrator
+   ```
+3. Start (or recreate) the backend so `AdminBootstrapInitializer` creates the account idempotently on startup:
+   ```bash
+   docker compose up -d --force-recreate backend
+   ```
+4. Open the Operations Console (`http://localhost:3000/login`), switch to **Sign In**, and authenticate with `flowguard_admin` (or `admin@flowguard.local`) and your chosen password. Once signed in as `ADMIN`, you can register and manage simulated payment providers or provision additional `ADMIN` users via `POST /api/v1/auth/admin/users`.
 
 ---
 

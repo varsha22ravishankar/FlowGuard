@@ -74,6 +74,7 @@ flowguard:
     jwt-secret: ${JWT_SECRET:}
     jwt-expiration-ms: ${JWT_EXPIRATION_MS:3600000}
     bootstrap-admin:
+      enabled: ${BOOTSTRAP_ADMIN_ENABLED:false}
       username: ${BOOTSTRAP_ADMIN_USERNAME:}
       email: ${BOOTSTRAP_ADMIN_EMAIL:admin@flowguard.local}
       password: ${BOOTSTRAP_ADMIN_PASSWORD:}

@@ -50,6 +50,7 @@ import org.springframework.test.web.servlet.MvcResult;
         properties = {
             "flowguard.auth.enforce-jwt=true",
             "flowguard.auth.jwt-secret=FlowGuard-PostAudit-Remediation-HS256-Secret-32Bytes!",
+            "flowguard.auth.bootstrap-admin.enabled=true",
             "flowguard.auth.bootstrap-admin.username=bootstrap_admin",
             "flowguard.auth.bootstrap-admin.email=bootstrap_admin@flowguard.local",
             "flowguard.auth.bootstrap-admin.password=BootstrapAdminPass!123",

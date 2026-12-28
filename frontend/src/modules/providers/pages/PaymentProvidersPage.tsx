@@ -1,4 +1,4 @@
-import { Plus, RefreshCw, RotateCcw, Server, X } from 'lucide-react';
+import { Lock, Plus, RefreshCw, RotateCcw, Server, X } from 'lucide-react';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import {
   Bar,
@@ -21,8 +21,11 @@ import {
 import { StatusBadge } from '../../../shared/components/StatusBadge';
 import type { ProviderHealthResponse, ProviderStatus } from '../../../shared/types/api';
 import { formatPercent } from '../../../shared/utils/formatters';
+import { useAuth } from '../../auth/AuthContext';
 
 export function PaymentProvidersPage() {
+  const { user } = useAuth();
+  const isAdmin = user?.role === 'ADMIN';
   const [providers, setProviders] = useState<ProviderHealthResponse[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -131,11 +134,28 @@ export function PaymentProvidersPage() {
           >
             <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} /> Refresh
           </button>
-          <button type="button" onClick={() => setShowCreate(true)} className="fg-btn-primary">
+          <button
+            type="button"
+            onClick={() => setShowCreate(true)}
+            disabled={!isAdmin}
+            title={isAdmin ? 'Register a new simulated provider' : 'ADMIN role required to register payment providers'}
+            className="fg-btn-primary disabled:opacity-50 disabled:cursor-not-allowed"
+          >
             <Plus className="h-4 w-4" /> Register Provider
           </button>
         </div>
       </div>
+
+      {!isAdmin && (
+        <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-xs text-amber-200 flex items-center gap-2.5">
+          <Lock className="h-4 w-4 shrink-0 text-amber-400" aria-hidden="true" />
+          <span>
+            Signed in as <span className="font-mono font-semibold">{user?.role ?? 'OPERATOR'}</span>.
+            Viewing provider health is permitted, while registering, modifying providers, or resetting
+            circuit breakers requires an <span className="font-mono font-semibold">ADMIN</span> account.
+          </span>
+        </div>
+      )}
 
       {banner && <SuccessBanner message={banner} onDismiss={() => setBanner(null)} />}
       {error && <ErrorBanner message={error} onRetry={() => void loadProviders()} />}
@@ -147,9 +167,11 @@ export function PaymentProvidersPage() {
           title="No simulated payment providers registered"
           description="Register a simulated UPI/bank provider to begin processing and monitoring transactions."
           action={
-            <button type="button" onClick={() => setShowCreate(true)} className="fg-btn-primary text-xs">
-              <Plus className="h-3.5 w-3.5" /> Register First Provider
-            </button>
+            isAdmin ? (
+              <button type="button" onClick={() => setShowCreate(true)} className="fg-btn-primary text-xs">
+                <Plus className="h-3.5 w-3.5" /> Register First Provider
+              </button>
+            ) : undefined
           }
         />
       ) : (
@@ -237,7 +259,7 @@ export function PaymentProvidersPage() {
                       <button
                         key={st}
                         type="button"
-                        disabled={busyCode === p.code || p.configuredStatus === st}
+                        disabled={!isAdmin || busyCode === p.code || p.configuredStatus === st}
                         onClick={() => void handleStatusChange(p.code, st)}
                         className={`rounded-md border px-2.5 py-1 text-xs font-medium transition-colors ${
                           p.configuredStatus === st
@@ -253,7 +275,7 @@ export function PaymentProvidersPage() {
                   {p.circuitBreakerState !== 'CLOSED' && (
                     <button
                       type="button"
-                      disabled={busyCode === p.code}
+                      disabled={!isAdmin || busyCode === p.code}
                       onClick={() => void handleResetBreaker(p.code)}
                       className="fg-btn-secondary text-xs px-2.5 py-1"
                     >

@@ -6,3 +6,8 @@ management:
 logging:
   level:
     com.flowguard.backend: DEBUG
+
+flowguard:
+  auth:
+    bootstrap-admin:
+      enabled: ${BOOTSTRAP_ADMIN_ENABLED:true}
