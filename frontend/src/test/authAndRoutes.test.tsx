@@ -104,4 +104,46 @@ describe('FlowGuard Frontend Protected Routes & 401 Auth Handling', () => {
     expect(screen.getByText(/assigns the/i)).toBeInTheDocument();
     expect(screen.queryByRole('option', { name: 'ADMIN' })).not.toBeInTheDocument();
   });
+
+  it('submits credentials to login endpoint and redirects authenticated ADMIN to dashboard', async () => {
+    vi.mocked(authApi.login).mockResolvedValueOnce({
+      accessToken: 'admin-jwt-token',
+      tokenType: 'Bearer',
+      expiresAt: '2026-12-28T18:00:00Z',
+      user: {
+        id: '22222222-2222-2222-2222-222222222222',
+        username: 'admin',
+        email: 'admin@flowguard.local',
+        fullName: 'FlowGuard Administrator',
+        role: 'ADMIN',
+        active: true,
+      },
+    });
+
+    render(
+      <MemoryRouter initialEntries={['/login']}>
+        <AuthProvider>
+          <Routes>
+            <Route path="/login" element={<LoginPage />} />
+            <Route path="/" element={<div>Dashboard Landing</div>} />
+          </Routes>
+        </AuthProvider>
+      </MemoryRouter>,
+    );
+
+    fireEvent.change(screen.getByPlaceholderText('operator@flowguard.local'), {
+      target: { value: 'admin' },
+    });
+    fireEvent.change(screen.getByPlaceholderText('••••••••'), {
+      target: { value: 'AdminPass123!' },
+    });
+    const form = screen.getByPlaceholderText('operator@flowguard.local').closest('form')!;
+    fireEvent.submit(form);
+
+    await waitFor(() => {
+      expect(authApi.login).toHaveBeenCalledWith('admin', 'AdminPass123!');
+      expect(screen.getByText('Dashboard Landing')).toBeInTheDocument();
+    });
+    expect(getStoredToken()).toBe('admin-jwt-token');
+  });
 });

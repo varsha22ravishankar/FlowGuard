@@ -68,8 +68,10 @@ axiosClient.interceptors.request.use((config) => {
   if (!config.headers['X-Correlation-Id']) {
     config.headers['X-Correlation-Id'] = generateCorrelationId();
   }
+  const requestUrl = config.url ?? '';
+  const isLoginRequest = requestUrl.includes('/api/v1/auth/login');
   const token = getStoredToken();
-  if (token && !config.headers.Authorization) {
+  if (token && !isLoginRequest && !config.headers.Authorization) {
     config.headers.Authorization = `Bearer ${token}`;
   }
   return config;

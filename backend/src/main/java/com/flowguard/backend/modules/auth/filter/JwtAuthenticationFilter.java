@@ -16,6 +16,8 @@ import java.io.IOException;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.regex.Pattern;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
@@ -43,6 +45,8 @@ import org.springframework.web.filter.OncePerRequestFilter;
  */
 @Order(Ordered.HIGHEST_PRECEDENCE + 2)
 public class JwtAuthenticationFilter extends OncePerRequestFilter {
+
+    private static final Logger log = LoggerFactory.getLogger(JwtAuthenticationFilter.class);
 
     public static final String AUTHENTICATED_USER_ATTR = "flowguard.authenticatedUser";
 
@@ -87,18 +91,21 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             String method = request.getMethod();
             String authHeader = request.getHeader(HttpHeaders.AUTHORIZATION);
             boolean publicEndpoint = isPublicEndpoint(path);
+            boolean loginEndpoint = "/api/v1/auth/login".equals(path);
 
             UserProfileResponse authenticatedUser = null;
-            if (authHeader != null && !authHeader.isBlank()) {
+            if (!loginEndpoint && authHeader != null && !authHeader.isBlank()) {
                 try {
                     authenticatedUser = authService.verifyTokenAndGetProfile(authHeader);
                     AuthenticatedUserContext.set(authenticatedUser);
                     request.setAttribute(AUTHENTICATED_USER_ATTR, authenticatedUser);
                 } catch (UnauthorizedException ex) {
+                    log.warn("Rejected {} {} with 401 UNAUTHORIZED: {}", method, path, ex.getMessage());
                     writeError(response, request, HttpStatus.UNAUTHORIZED, "UNAUTHORIZED", ex.getMessage());
                     return;
                 }
             } else if (!publicEndpoint && (enforceJwt || isAlwaysAuthenticatedEndpoint(method, path))) {
+                log.warn("Rejected unauthenticated {} {} with 401 UNAUTHORIZED", method, path);
                 writeError(
                         response,
                         request,
@@ -111,6 +118,11 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
             // Enforce RBAC for ADMIN-only operations whenever authenticated (or when JWT is enforced)
             if (isAdminOnlyEndpoint(method, path) && authenticatedUser != null
                     && authenticatedUser.role() != UserRole.ADMIN) {
+                log.warn(
+                        "Rejected {} {} with 403 FORBIDDEN for role={}",
+                        method,
+                        path,
+                        authenticatedUser.role());
                 writeError(
                         response,
                         request,

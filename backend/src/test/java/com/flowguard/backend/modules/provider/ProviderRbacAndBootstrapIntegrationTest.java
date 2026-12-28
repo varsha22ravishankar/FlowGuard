@@ -197,6 +197,86 @@ class ProviderRbacAndBootstrapIntegrationTest {
     }
 
     @Test
+    void unauthenticatedLoginWorksWithOriginHeaderAndStaleBearerWhileAdminEndpointsStayProtected()
+            throws Exception {
+        String loginPayload = """
+                {
+                  "usernameOrEmail": "dev_admin_boot",
+                  "password": "DevAdminStrong!2026"
+                }
+                """;
+
+        // 1. Reverse-proxied same-origin browser login (Origin + matching Host localhost:3000) -> 200 OK
+        mockMvc.perform(post("/api/v1/auth/login")
+                        .with(req -> {
+                            req.setScheme("http");
+                            req.setServerName("localhost");
+                            req.setServerPort(3000);
+                            return req;
+                        })
+                        .header(HttpHeaders.HOST, "localhost:3000")
+                        .header(HttpHeaders.ORIGIN, "http://localhost:3000")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(loginPayload))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.accessToken").isNotEmpty())
+                .andExpect(jsonPath("$.data.user.username").value("dev_admin_boot"))
+                .andExpect(jsonPath("$.data.user.role").value("ADMIN"));
+
+        // 2. Cross-origin login from allowed origin http://localhost:3000 -> 200 OK
+        mockMvc.perform(post("/api/v1/auth/login")
+                        .header(HttpHeaders.ORIGIN, "http://localhost:3000")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(loginPayload))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.user.role").value("ADMIN"));
+
+        // 3. Stale/expired Bearer token on /api/v1/auth/login must not block fresh credential login
+        mockMvc.perform(post("/api/v1/auth/login")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer stale.invalid.token")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(loginPayload))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.user.role").value("ADMIN"));
+
+        // 4. Disallowed external Origin is still blocked by CORS (403)
+        mockMvc.perform(post("/api/v1/auth/login")
+                        .header(HttpHeaders.ORIGIN, "https://untrusted.example.com")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(loginPayload))
+                .andExpect(status().isForbidden());
+
+        // 5. Protected ADMIN endpoints remain strictly unaccessible without authentication (401)
+        mockMvc.perform(post("/api/v1/providers")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "code": "ANON_BLOCKED",
+                                  "name": "Should Not Register",
+                                  "status": "ACTIVE",
+                                  "baseLatencyMs": 100,
+                                  "failureRate": 0.0,
+                                  "timeoutRate": 0.0,
+                                  "maxRetryAttempts": 2
+                                }
+                                """))
+                .andExpect(status().isUnauthorized());
+
+        mockMvc.perform(post("/api/v1/auth/admin/users")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "username": "anon_admin",
+                                  "email": "anon_admin@flowguard.local",
+                                  "password": "StrongPassword!123",
+                                  "fullName": "Anon Attempt",
+                                  "role": "ADMIN"
+                                }
+                                """))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
     void bootstrapInitializerIsIdempotentRespectsDisabledFlagAndRejectsWeakPassword() {
         long countBefore = userRepository.count();
 
