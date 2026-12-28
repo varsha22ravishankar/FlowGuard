@@ -1,5 +1,6 @@
 import {
   ArrowLeft,
+  Brain,
   CheckCircle,
   Play,
   RefreshCw,
@@ -9,7 +10,7 @@ import {
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { extractErrorMessage } from '../../../shared/api/axiosClient';
-import { recoveryApi, transactionsApi } from '../../../shared/api/flowguardApi';
+import { alertsApi, recoveryApi, transactionsApi } from '../../../shared/api/flowguardApi';
 import {
   EmptyState,
   ErrorBanner,
@@ -18,6 +19,7 @@ import {
 } from '../../../shared/components/StateFeedback';
 import { StatusBadge } from '../../../shared/components/StatusBadge';
 import type {
+  AiAnomalyAnalysisResult,
   OutboxEventResponse,
   SimulationScenario,
   TransactionHistoryResponse,
@@ -47,6 +49,7 @@ export function TransactionDetailsPage() {
   const [error, setError] = useState<string | null>(null);
   const [banner, setBanner] = useState<string | null>(null);
   const [scenario, setScenario] = useState<SimulationScenario>('SUCCESS');
+  const [aiResult, setAiResult] = useState<AiAnomalyAnalysisResult | null>(null);
 
   const loadDetails = useCallback(async () => {
     if (!id) return;
@@ -313,6 +316,58 @@ export function TransactionDetailsPage() {
               </div>
             </div>
           )}
+
+          {/* Advisory AI Anomaly Analysis */}
+          <div className="pt-3 border-t border-slate-800 space-y-2.5">
+            <div className="flex items-center justify-between">
+              <p className="text-xs font-medium text-sky-300 flex items-center gap-1.5">
+                <Brain className="h-3.5 w-3.5" /> AI Anomaly Analysis
+              </p>
+              <span className="text-[10px] text-slate-400">Advisory only</span>
+            </div>
+            <button
+              type="button"
+              disabled={actionBusy}
+              onClick={() =>
+                void runAction('Completed advisory AI anomaly check (transaction status unchanged).', async () => {
+                  const res = await alertsApi.analyzeTransaction(tx.id);
+                  setAiResult(res);
+                })
+              }
+              className="fg-btn-secondary w-full border-sky-500/30 text-sky-200 hover:border-sky-400/60"
+            >
+              <Brain className="h-4 w-4 text-sky-400" /> Run AI Anomaly Analysis
+            </button>
+            {aiResult && (
+              <div className="rounded-lg border border-slate-800 bg-navy-950/80 p-3 space-y-2 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5">
+                    <StatusBadge value={aiResult.severity} />
+                    <span className="font-mono text-[11px] text-white">{aiResult.alertType}</span>
+                  </div>
+                  <span className="font-mono text-sky-300">
+                    score={aiResult.anomalyScore.toFixed(4)}
+                  </span>
+                </div>
+                <p className="text-[11px] text-slate-300">{aiResult.summary}</p>
+                {aiResult.explanations.slice(0, 3).map((exp) => (
+                  <div
+                    key={exp.feature}
+                    className="rounded border border-slate-800/80 bg-navy-900/70 px-2 py-1.5 text-[11px]"
+                  >
+                    <div className="flex justify-between font-mono text-sky-300">
+                      <span>{exp.feature}</span>
+                      <span>
+                        z={exp.zScore >= 0 ? `+${exp.zScore}` : exp.zScore} ·{' '}
+                        {(exp.contribution * 100).toFixed(0)}%
+                      </span>
+                    </div>
+                    <p className="text-slate-400">{exp.reason}</p>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
         </section>
       </div>
 

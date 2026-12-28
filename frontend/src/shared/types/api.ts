@@ -372,6 +372,71 @@ export interface AnomalyAlertResponse {
   createdAt: string;
 }
 
+export interface AiFeatureExplanation {
+  feature: string;
+  observedValue: number;
+  baselineMean: number;
+  zScore: number;
+  contribution: number;
+  reason: string;
+}
+
+export interface AiEvaluationMetricsSnapshot {
+  datasetType: string;
+  trainingSamples: number;
+  holdoutNormalSamples: number;
+  holdoutAnomalySamples: number;
+  precision: number;
+  recall: number;
+  f1Score: number;
+  rocAuc: number;
+  prAuc: number;
+  truePositives: number;
+  falsePositives: number;
+  trueNegatives: number;
+  falseNegatives: number;
+  threshold: number;
+}
+
+export interface AiServiceStatusResponse {
+  enabled: boolean;
+  available: boolean;
+  baseUrl: string;
+  service?: string;
+  version?: string;
+  modelVersion?: string;
+  algorithm?: string;
+  advisoryOnly: boolean;
+  transactionFeatures?: string[];
+  providerFeatures?: string[];
+  transactionMetrics?: AiEvaluationMetricsSnapshot;
+  providerMetrics?: AiEvaluationMetricsSnapshot;
+  limitations?: string[];
+  message: string;
+}
+
+export interface AiAnomalyAnalysisResult {
+  subjectType: string;
+  subjectId: string;
+  providerCode?: string;
+  aiServiceAvailable: boolean;
+  anomalous: boolean;
+  anomalyScore: number;
+  threshold: number;
+  severity: AnomalySeverity;
+  alertType: string;
+  summary: string;
+  advisoryOnly: boolean;
+  transactionStatusUnchanged: boolean;
+  alertCreated: boolean;
+  alertId?: string;
+  modelVersion?: string;
+  explanations: AiFeatureExplanation[];
+  extractedFeatures?: Record<string, unknown>;
+  analyzedAt: string;
+  fallbackReason?: string;
+}
+
 export interface TransactionTrendPoint {
   bucket: string;
   total: number;

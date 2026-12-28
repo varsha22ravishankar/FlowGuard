@@ -55,7 +55,7 @@ flowguard:
   app:
     name: FlowGuard
     version: ${APP_VERSION:0.1.0-SNAPSHOT}
-    phase: "Phase 8 - Full-Stack Operations Console & Monitoring"
+    phase: "Phase 10 - AI-Powered Anomaly Detection"
   auth:
     jwt-secret: ${JWT_SECRET:}
     jwt-expiration-ms: ${JWT_EXPIRATION_MS:3600000}
@@ -75,3 +75,9 @@ flowguard:
       open-duration-seconds: ${CB_OPEN_DURATION_SECONDS:30}
   cors:
     allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173}
+  ai:
+    enabled: ${AI_SERVICE_ENABLED:true}
+    base-url: ${AI_SERVICE_BASE_URL:http://localhost:8000}
+    connect-timeout-ms: ${AI_SERVICE_CONNECT_TIMEOUT_MS:2000}
+    read-timeout-ms: ${AI_SERVICE_READ_TIMEOUT_MS:5000}
+    anomaly-threshold: ${AI_ANOMALY_THRESHOLD:0.65}

@@ -1,5 +1,7 @@
 import { axiosClient, unwrapApi } from './axiosClient';
 import type {
+  AiAnomalyAnalysisResult,
+  AiServiceStatusResponse,
   AnomalyAlertResponse,
   AnomalyAlertStatus,
   AnomalySeverity,
@@ -313,6 +315,20 @@ export const alertsApi = {
       axiosClient.post<ApiResponse<AnomalyAlertResponse>>(`/api/v1/alerts/${id}/resolve`, null, {
         params: { status, ...(actor ? { actor } : {}) },
       }),
+    ),
+  getAiStatus: () =>
+    unwrapApi(axiosClient.get<ApiResponse<AiServiceStatusResponse>>('/api/v1/alerts/ai/status')),
+  analyzeTransaction: (transactionId: string) =>
+    unwrapApi(
+      axiosClient.post<ApiResponse<AiAnomalyAnalysisResult>>(
+        `/api/v1/alerts/analyze/transaction/${transactionId}`,
+      ),
+    ),
+  analyzeProvider: (providerCode: string) =>
+    unwrapApi(
+      axiosClient.post<ApiResponse<AiAnomalyAnalysisResult>>(
+        `/api/v1/alerts/analyze/provider/${encodeURIComponent(providerCode)}`,
+      ),
     ),
 };
 

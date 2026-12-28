@@ -3,9 +3,12 @@ package com.flowguard.backend.modules.monitoring.controller;
 import com.flowguard.backend.common.enums.AnomalyAlertStatus;
 import com.flowguard.backend.common.enums.AnomalySeverity;
 import com.flowguard.backend.common.response.ApiResponse;
+import com.flowguard.backend.modules.monitoring.dto.AiAnomalyAnalysisResult;
+import com.flowguard.backend.modules.monitoring.dto.AiServiceStatusResponse;
 import com.flowguard.backend.modules.monitoring.dto.AnomalyAlertResponse;
 import com.flowguard.backend.modules.monitoring.dto.CreateAnomalyAlertRequest;
 import com.flowguard.backend.modules.monitoring.dto.DashboardSummaryResponse;
+import com.flowguard.backend.modules.monitoring.service.AnomalyDetectionIntegrationService;
 import com.flowguard.backend.modules.monitoring.service.MonitoringService;
 import jakarta.validation.Valid;
 import java.time.Clock;
@@ -31,10 +34,15 @@ import org.springframework.web.bind.annotation.RestController;
 public class MonitoringController {
 
     private final MonitoringService monitoringService;
+    private final AnomalyDetectionIntegrationService anomalyDetectionIntegrationService;
     private final Clock clock;
 
-    public MonitoringController(MonitoringService monitoringService, Clock clock) {
+    public MonitoringController(
+            MonitoringService monitoringService,
+            AnomalyDetectionIntegrationService anomalyDetectionIntegrationService,
+            Clock clock) {
         this.monitoringService = monitoringService;
+        this.anomalyDetectionIntegrationService = anomalyDetectionIntegrationService;
         this.clock = clock;
     }
 
@@ -74,6 +82,29 @@ public class MonitoringController {
             @RequestParam(required = false) String actor) {
         return ResponseEntity.ok(ApiResponse.ok(
                 monitoringService.updateAlertStatus(id, status, actor),
+                Instant.now(clock)));
+    }
+
+    @GetMapping("/alerts/ai/status")
+    public ResponseEntity<ApiResponse<AiServiceStatusResponse>> getAiServiceStatus() {
+        return ResponseEntity.ok(ApiResponse.ok(
+                anomalyDetectionIntegrationService.getAiServiceStatus(),
+                Instant.now(clock)));
+    }
+
+    @PostMapping("/alerts/analyze/transaction/{transactionId}")
+    public ResponseEntity<ApiResponse<AiAnomalyAnalysisResult>> analyzeTransactionAnomaly(
+            @PathVariable UUID transactionId) {
+        return ResponseEntity.ok(ApiResponse.ok(
+                anomalyDetectionIntegrationService.analyzeTransaction(transactionId),
+                Instant.now(clock)));
+    }
+
+    @PostMapping("/alerts/analyze/provider/{providerCode}")
+    public ResponseEntity<ApiResponse<AiAnomalyAnalysisResult>> analyzeProviderAnomaly(
+            @PathVariable String providerCode) {
+        return ResponseEntity.ok(ApiResponse.ok(
+                anomalyDetectionIntegrationService.analyzeProvider(providerCode),
                 Instant.now(clock)));
     }
 }
