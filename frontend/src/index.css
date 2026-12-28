@@ -7,5 +7,38 @@
   body,
   #root {
     min-height: 100%;
+    background-color: #060a13;
+    color: #e2e8f0;
+  }
+
+  *:focus-visible {
+    outline: 2px solid #38bdf8;
+    outline-offset: 2px;
+  }
+}
+
+@layer components {
+  .fg-card {
+    @apply rounded-xl border border-slate-800/90 bg-navy-900/90 shadow-sm;
+  }
+
+  .fg-input {
+    @apply w-full rounded-lg border border-slate-700/80 bg-navy-950 px-3 py-2 text-sm text-slate-100 placeholder-slate-500 transition-colors focus:border-sky-500 focus:outline-none;
+  }
+
+  .fg-select {
+    @apply rounded-lg border border-slate-700/80 bg-navy-950 px-3 py-2 text-sm text-slate-100 transition-colors focus:border-sky-500 focus:outline-none;
+  }
+
+  .fg-btn-primary {
+    @apply inline-flex items-center justify-center gap-2 rounded-lg bg-sky-600 px-4 py-2 text-sm font-medium text-white shadow-sm transition-colors hover:bg-sky-500 disabled:cursor-not-allowed disabled:opacity-50;
+  }
+
+  .fg-btn-secondary {
+    @apply inline-flex items-center justify-center gap-2 rounded-lg border border-slate-700 bg-slate-800/80 px-3.5 py-2 text-sm font-medium text-slate-200 transition-colors hover:bg-slate-700/80 disabled:cursor-not-allowed disabled:opacity-50;
+  }
+
+  .fg-btn-danger {
+    @apply inline-flex items-center justify-center gap-2 rounded-lg border border-rose-500/40 bg-rose-500/15 px-3.5 py-2 text-sm font-medium text-rose-200 transition-colors hover:bg-rose-500/25 disabled:cursor-not-allowed disabled:opacity-50;
   }
 }

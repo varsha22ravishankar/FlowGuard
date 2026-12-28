@@ -4,10 +4,13 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.flowguard.backend.common.enums.ProviderOutcome;
 import com.flowguard.backend.common.enums.ProviderStatus;
+import com.flowguard.backend.common.enums.TransactionStatus;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Instant;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -85,7 +88,7 @@ public class SimulatedPaymentProvider implements PaymentProvider {
 
         return switch (scenario) {
             case SUCCESS -> recordAndReturn(
-                    request.transactionId(),
+                    request,
                     ProviderOutcome.SUCCESS,
                     ProviderOutcome.SUCCESS,
                     providerRef,
@@ -93,11 +96,9 @@ public class SimulatedPaymentProvider implements PaymentProvider {
                     "SIM_SETTLED",
                     "Simulated payment settled successfully",
                     baseLatency,
-                    request.providerCode(),
-                    request.referenceCode(),
                     now);
             case FAILURE -> recordAndReturn(
-                    request.transactionId(),
+                    request,
                     ProviderOutcome.FAILURE,
                     ProviderOutcome.FAILURE,
                     providerRef,
@@ -105,11 +106,9 @@ public class SimulatedPaymentProvider implements PaymentProvider {
                     "SIM_DECLINED",
                     "Simulated payment declined by issuer",
                     baseLatency,
-                    request.providerCode(),
-                    request.referenceCode(),
                     now);
             case PENDING -> recordAndReturn(
-                    request.transactionId(),
+                    request,
                     ProviderOutcome.PENDING,
                     ProviderOutcome.PENDING,
                     providerRef,
@@ -117,11 +116,9 @@ public class SimulatedPaymentProvider implements PaymentProvider {
                     "SIM_PENDING",
                     "Simulated payment accepted for asynchronous settlement",
                     baseLatency + 50L,
-                    request.providerCode(),
-                    request.referenceCode(),
                     now);
             case TIMEOUT -> recordAndReturn(
-                    request.transactionId(),
+                    request,
                     ProviderOutcome.TIMEOUT,
                     ProviderOutcome.PENDING,
                     null,
@@ -129,11 +126,9 @@ public class SimulatedPaymentProvider implements PaymentProvider {
                     "SIM_GATEWAY_TIMEOUT",
                     "Simulated gateway timeout; downstream settlement state unknown",
                     Math.max(3000L, baseLatency * 10L),
-                    request.providerCode(),
-                    request.referenceCode(),
                     now);
             case TIMEOUT_THEN_SUCCESS -> recordAndReturn(
-                    request.transactionId(),
+                    request,
                     ProviderOutcome.TIMEOUT,
                     ProviderOutcome.SUCCESS,
                     providerRef,
@@ -141,11 +136,9 @@ public class SimulatedPaymentProvider implements PaymentProvider {
                     "SIM_GATEWAY_TIMEOUT",
                     "Simulated gateway timeout after provider accepted settlement",
                     Math.max(3000L, baseLatency * 10L),
-                    request.providerCode(),
-                    request.referenceCode(),
                     now);
             case TIMEOUT_THEN_FAILURE -> recordAndReturn(
-                    request.transactionId(),
+                    request,
                     ProviderOutcome.TIMEOUT,
                     ProviderOutcome.FAILURE,
                     providerRef,
@@ -153,11 +146,9 @@ public class SimulatedPaymentProvider implements PaymentProvider {
                     "SIM_GATEWAY_TIMEOUT",
                     "Simulated gateway timeout; provider internally rejected payment",
                     Math.max(3000L, baseLatency * 10L),
-                    request.providerCode(),
-                    request.referenceCode(),
                     now);
             case PENDING_THEN_SUCCESS -> recordAndReturn(
-                    request.transactionId(),
+                    request,
                     ProviderOutcome.PENDING,
                     ProviderOutcome.SUCCESS,
                     providerRef,
@@ -165,11 +156,9 @@ public class SimulatedPaymentProvider implements PaymentProvider {
                     "SIM_PENDING",
                     "Simulated payment pending; settlement queued on provider",
                     baseLatency + 75L,
-                    request.providerCode(),
-                    request.referenceCode(),
                     now);
             case PENDING_THEN_FAILURE -> recordAndReturn(
-                    request.transactionId(),
+                    request,
                     ProviderOutcome.PENDING,
                     ProviderOutcome.FAILURE,
                     providerRef,
@@ -177,8 +166,6 @@ public class SimulatedPaymentProvider implements PaymentProvider {
                     "SIM_PENDING",
                     "Simulated payment pending; downstream validation will fail",
                     baseLatency + 75L,
-                    request.providerCode(),
-                    request.referenceCode(),
                     now);
             case AUTO -> evaluateProbabilistic(request, providerRef, baseLatency, now);
         };
@@ -251,6 +238,60 @@ public class SimulatedPaymentProvider implements PaymentProvider {
     }
 
     @Override
+    public List<ProviderLedgerRecord> fetchTransactionRecords(String providerCode, Instant from, Instant to) {
+        return simulatedLedger.values().stream()
+                .filter(entry -> providerCode == null || providerCode.isBlank()
+                        || providerCode.equalsIgnoreCase(entry.providerCode()))
+                .filter(entry -> from == null || !entry.recordedAt().isBefore(from))
+                .filter(entry -> to == null || !entry.recordedAt().isAfter(to))
+                .sorted(Comparator.comparing(SimulatedLedgerEntry::recordedAt))
+                .map(entry -> new ProviderLedgerRecord(
+                        entry.transactionId(),
+                        entry.referenceCode(),
+                        entry.providerCode(),
+                        entry.providerReference(),
+                        entry.amount(),
+                        entry.currency(),
+                        toTransactionStatus(entry.authoritativeOutcome()),
+                        entry.recordedAt()))
+                .toList();
+    }
+
+    /**
+     * Simulation hook allowing tests or demonstration fixtures to inject or mutate
+     * simulated provider settlement records (for example, simulating amount/status
+     * mismatches or orphan provider-only records).
+     */
+    public void upsertSimulatedLedgerRecord(ProviderLedgerRecord record) {
+        UUID key = record.transactionId() != null ? record.transactionId() : UUID.randomUUID();
+        simulatedLedger.put(
+                key,
+                new SimulatedLedgerEntry(
+                        key,
+                        record.referenceCode(),
+                        record.providerCode(),
+                        toProviderOutcome(record.status()),
+                        record.providerReference(),
+                        record.amount(),
+                        record.currency(),
+                        record.recordedAt() != null ? record.recordedAt() : Instant.now(clock)));
+    }
+
+    /** Simulation hook to simulate a record missing from the provider's settlement ledger. */
+    public void removeSimulatedLedgerRecord(UUID transactionId) {
+        if (transactionId != null) {
+            simulatedLedger.remove(transactionId);
+        }
+    }
+
+    public void clearSimulatedLedgerForProvider(String providerCode) {
+        if (providerCode == null) {
+            return;
+        }
+        simulatedLedger.entrySet().removeIf(e -> providerCode.equalsIgnoreCase(e.getValue().providerCode()));
+    }
+
+    @Override
     public ProviderHealthCheckResult checkHealth(
             String providerCode, ProviderStatus configuredStatus, boolean active) {
         Instant now = Instant.now(clock);
@@ -285,7 +326,7 @@ public class SimulatedPaymentProvider implements PaymentProvider {
 
         if (roll < failureThreshold) {
             return recordAndReturn(
-                    request.transactionId(),
+                    request,
                     ProviderOutcome.FAILURE,
                     ProviderOutcome.FAILURE,
                     providerRef,
@@ -293,8 +334,6 @@ public class SimulatedPaymentProvider implements PaymentProvider {
                     "SIM_DECLINED",
                     "Simulated probabilistic failure",
                     effectiveLatency,
-                    request.providerCode(),
-                    request.referenceCode(),
                     now);
         }
         if (roll < timeoutThreshold) {
@@ -303,7 +342,7 @@ public class SimulatedPaymentProvider implements PaymentProvider {
                     ? ProviderOutcome.SUCCESS
                     : ProviderOutcome.FAILURE;
             return recordAndReturn(
-                    request.transactionId(),
+                    request,
                     ProviderOutcome.TIMEOUT,
                     hiddenOutcome,
                     providerRef,
@@ -311,13 +350,11 @@ public class SimulatedPaymentProvider implements PaymentProvider {
                     "SIM_GATEWAY_TIMEOUT",
                     "Simulated probabilistic gateway timeout; verify status before retrying",
                     Math.max(3000L, effectiveLatency * 10L),
-                    request.providerCode(),
-                    request.referenceCode(),
                     now);
         }
         if (roll < pendingThreshold) {
             return recordAndReturn(
-                    request.transactionId(),
+                    request,
                     ProviderOutcome.PENDING,
                     ProviderOutcome.SUCCESS,
                     providerRef,
@@ -325,12 +362,10 @@ public class SimulatedPaymentProvider implements PaymentProvider {
                     "SIM_PENDING",
                     "Simulated degraded provider returned asynchronous pending state",
                     effectiveLatency + 100L,
-                    request.providerCode(),
-                    request.referenceCode(),
                     now);
         }
         return recordAndReturn(
-                request.transactionId(),
+                request,
                 ProviderOutcome.SUCCESS,
                 ProviderOutcome.SUCCESS,
                 providerRef,
@@ -338,13 +373,11 @@ public class SimulatedPaymentProvider implements PaymentProvider {
                 "SIM_SETTLED",
                 "Simulated payment settled successfully",
                 effectiveLatency,
-                request.providerCode(),
-                request.referenceCode(),
                 now);
     }
 
     private ProviderExecutionResult recordAndReturn(
-            UUID transactionId,
+            ProviderPaymentRequest request,
             ProviderOutcome reportedOutcome,
             ProviderOutcome authoritativeOutcome,
             String providerRef,
@@ -352,13 +385,19 @@ public class SimulatedPaymentProvider implements PaymentProvider {
             String responseCode,
             String responseMessage,
             long latencyMs,
-            String providerCode,
-            String referenceCode,
             Instant now) {
-        if (transactionId != null) {
+        if (request.transactionId() != null) {
             simulatedLedger.put(
-                    transactionId,
-                    new SimulatedLedgerEntry(authoritativeOutcome, providerRef, now));
+                    request.transactionId(),
+                    new SimulatedLedgerEntry(
+                            request.transactionId(),
+                            request.referenceCode(),
+                            request.providerCode(),
+                            authoritativeOutcome,
+                            providerRef,
+                            request.amount(),
+                            request.currency(),
+                            now));
         }
         // On TIMEOUT, the caller never received the providerReference over the wire
         String wireReference = (reportedOutcome == ProviderOutcome.TIMEOUT) ? null : providerRef;
@@ -369,8 +408,8 @@ public class SimulatedPaymentProvider implements PaymentProvider {
                 responseCode,
                 responseMessage,
                 latencyMs,
-                providerCode,
-                referenceCode,
+                request.providerCode(),
+                request.referenceCode(),
                 now);
     }
 
@@ -427,9 +466,32 @@ public class SimulatedPaymentProvider implements PaymentProvider {
         return value != null ? value.doubleValue() : 0.0;
     }
 
+    private TransactionStatus toTransactionStatus(ProviderOutcome outcome) {
+        return switch (outcome) {
+            case SUCCESS -> TransactionStatus.SUCCESS;
+            case FAILURE -> TransactionStatus.FAILED;
+            case PENDING, TIMEOUT -> TransactionStatus.PENDING;
+        };
+    }
+
+    private ProviderOutcome toProviderOutcome(TransactionStatus status) {
+        if (status == TransactionStatus.SUCCESS) {
+            return ProviderOutcome.SUCCESS;
+        }
+        if (status == TransactionStatus.FAILED) {
+            return ProviderOutcome.FAILURE;
+        }
+        return ProviderOutcome.PENDING;
+    }
+
     private record SimulatedLedgerEntry(
+            UUID transactionId,
+            String referenceCode,
+            String providerCode,
             ProviderOutcome authoritativeOutcome,
             String providerReference,
+            BigDecimal amount,
+            String currency,
             Instant recordedAt) {
     }
 }

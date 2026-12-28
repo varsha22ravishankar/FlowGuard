@@ -1,6 +1,8 @@
 package com.flowguard.backend.modules.provider.spi;
 
 import com.flowguard.backend.common.enums.ProviderStatus;
+import java.time.Instant;
+import java.util.List;
 
 /**
  * Service Provider Interface (SPI) for payment processing integrations in FlowGuard.
@@ -27,6 +29,11 @@ public interface PaymentProvider {
 
     /** Queries the provider for the authoritative status of a previously dispatched transaction. */
     ProviderExecutionResult checkTransactionStatus(ProviderStatusCheckRequest request);
+
+    /** Fetches simulated settlement ledger records for reconciliation within an optional time window. */
+    default List<ProviderLedgerRecord> fetchTransactionRecords(String providerCode, Instant from, Instant to) {
+        return List.of();
+    }
 
     /** Reports current health and operational readiness of this provider implementation. */
     ProviderHealthCheckResult checkHealth(String providerCode, ProviderStatus configuredStatus, boolean active);

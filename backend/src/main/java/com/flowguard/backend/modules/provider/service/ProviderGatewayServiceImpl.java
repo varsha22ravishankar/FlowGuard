@@ -10,11 +10,13 @@ import com.flowguard.backend.modules.provider.entity.ProviderResponse;
 import com.flowguard.backend.modules.provider.repository.ProviderResponseRepository;
 import com.flowguard.backend.modules.provider.spi.PaymentProviderRegistry;
 import com.flowguard.backend.modules.provider.spi.ProviderExecutionResult;
+import com.flowguard.backend.modules.provider.spi.ProviderLedgerRecord;
 import com.flowguard.backend.modules.provider.spi.ProviderPaymentRequest;
 import com.flowguard.backend.modules.provider.spi.ProviderStatusCheckRequest;
 import com.flowguard.backend.modules.provider.spi.SimulationScenario;
 import com.flowguard.backend.modules.recovery.entity.RetryAttempt;
 import com.flowguard.backend.modules.transaction.entity.Transaction;
+import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -181,6 +183,13 @@ public class ProviderGatewayServiceImpl implements ProviderGatewayService {
                 saved.getOutcome(),
                 saved.getLatencyMs());
         return saved;
+    }
+
+    @Override
+    public List<ProviderLedgerRecord> fetchProviderRecords(String providerCode, Instant from, Instant to) {
+        com.flowguard.backend.modules.provider.spi.PaymentProvider spi =
+                providerRegistry.resolve(providerCode);
+        return spi.fetchTransactionRecords(providerCode, from, to);
     }
 
     @Override

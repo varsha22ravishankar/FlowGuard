@@ -55,7 +55,10 @@ flowguard:
   app:
     name: FlowGuard
     version: ${APP_VERSION:0.1.0-SNAPSHOT}
-    phase: "Phase 6 - Failure Management & Recovery Engine"
+    phase: "Phase 8 - Full-Stack Operations Console & Monitoring"
+  auth:
+    jwt-secret: ${JWT_SECRET:}
+    jwt-expiration-ms: ${JWT_EXPIRATION_MS:3600000}
   idempotency:
     ttl-hours: ${IDEMPOTENCY_TTL_HOURS:24}
     in-progress-wait-attempts: ${IDEMPOTENCY_WAIT_ATTEMPTS:20}

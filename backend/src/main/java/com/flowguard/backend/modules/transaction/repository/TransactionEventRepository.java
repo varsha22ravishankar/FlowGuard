@@ -23,4 +23,6 @@ public interface TransactionEventRepository extends JpaRepository<TransactionEve
     List<TransactionEvent> findByEventTypeOrderByOccurredAtDesc(EventType eventType);
 
     List<TransactionEvent> findByCorrelationIdOrderByOccurredAtAsc(String correlationId);
+
+    List<TransactionEvent> findTop15ByOrderByOccurredAtDesc();
 }

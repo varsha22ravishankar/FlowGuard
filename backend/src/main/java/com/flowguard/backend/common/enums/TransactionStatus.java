@@ -28,7 +28,7 @@ public enum TransactionStatus {
         transitions.put(CREATED, EnumSet.of(PROCESSING, FAILED));
         transitions.put(PROCESSING, EnumSet.of(SUCCESS, FAILED, PENDING, RECONCILIATION_REQUIRED));
         transitions.put(PENDING, EnumSet.of(SUCCESS, FAILED, RECONCILIATION_REQUIRED));
-        transitions.put(FAILED, EnumSet.of(PROCESSING));
+        transitions.put(FAILED, EnumSet.of(PROCESSING, RECONCILIATION_REQUIRED));
         transitions.put(RECONCILIATION_REQUIRED, EnumSet.of(SUCCESS, FAILED));
         transitions.put(SUCCESS, EnumSet.noneOf(TransactionStatus.class));
 

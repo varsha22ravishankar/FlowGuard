@@ -1,5 +1,6 @@
 package com.flowguard.backend.modules.reconciliation.entity;
 
+import com.flowguard.backend.common.enums.DiscrepancyType;
 import com.flowguard.backend.common.enums.ReconciliationStatus;
 import com.flowguard.backend.common.enums.TransactionStatus;
 import com.flowguard.backend.common.persistence.BaseAuditableEntity;
@@ -24,8 +25,8 @@ import java.util.Objects;
 import java.util.UUID;
 
 /**
- * Tracks settlement discrepancies and authoritative resolution workflows for transactions
- * stuck in {@code PENDING} or {@code RECONCILIATION_REQUIRED}.
+ * Tracks settlement discrepancies and authoritative resolution workflows discovered by
+ * FlowGuard's Transaction Reconciliation Engine.
  */
 @Entity
 @Table(
@@ -33,7 +34,9 @@ import java.util.UUID;
         indexes = {
             @Index(name = "idx_reconciliation_records_status_flagged", columnList = "status, flagged_at"),
             @Index(name = "idx_reconciliation_records_tx", columnList = "transaction_id"),
-            @Index(name = "idx_reconciliation_records_resolved_by", columnList = "resolved_by_user_id")
+            @Index(name = "idx_reconciliation_records_resolved_by", columnList = "resolved_by_user_id"),
+            @Index(name = "idx_reconciliation_records_report", columnList = "report_id"),
+            @Index(name = "idx_reconciliation_records_type", columnList = "discrepancy_type, status")
         })
 public class ReconciliationRecord extends BaseAuditableEntity {
 
@@ -42,10 +45,15 @@ public class ReconciliationRecord extends BaseAuditableEntity {
     @Column(name = "id", nullable = false, updatable = false)
     private UUID id;
 
-    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(
+            name = "report_id",
+            foreignKey = @ForeignKey(name = "fk_reconciliation_records_report"))
+    private ReconciliationReport report;
+
+    @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(
             name = "transaction_id",
-            nullable = false,
             foreignKey = @ForeignKey(name = "fk_reconciliation_records_transaction"))
     private Transaction transaction;
 
@@ -60,6 +68,10 @@ public class ReconciliationRecord extends BaseAuditableEntity {
     private ReconciliationStatus status;
 
     @Enumerated(EnumType.STRING)
+    @Column(name = "discrepancy_type", nullable = false, length = 40)
+    private DiscrepancyType discrepancyType = DiscrepancyType.STATUS_MISMATCH;
+
+    @Enumerated(EnumType.STRING)
     @Column(name = "expected_status", nullable = false, length = 40)
     private TransactionStatus expectedStatus;
 
@@ -72,6 +84,18 @@ public class ReconciliationRecord extends BaseAuditableEntity {
 
     @Column(name = "provider_reported_amount", precision = 19, scale = 4)
     private BigDecimal providerReportedAmount;
+
+    @Column(name = "expected_currency", length = 3)
+    private String expectedCurrency;
+
+    @Column(name = "provider_reported_currency", length = 3)
+    private String providerReportedCurrency;
+
+    @Column(name = "provider_code", length = 50)
+    private String providerCode;
+
+    @Column(name = "external_reference", length = 128)
+    private String externalReference;
 
     @Column(name = "discrepancy_reason", nullable = false, length = 500)
     private String discrepancyReason;
@@ -107,8 +131,56 @@ public class ReconciliationRecord extends BaseAuditableEntity {
         return id;
     }
 
+    public ReconciliationReport getReport() {
+        return report;
+    }
+
+    public void setReport(ReconciliationReport report) {
+        this.report = report;
+    }
+
     public Transaction getTransaction() {
         return transaction;
+    }
+
+    public DiscrepancyType getDiscrepancyType() {
+        return discrepancyType;
+    }
+
+    public void setDiscrepancyType(DiscrepancyType discrepancyType) {
+        this.discrepancyType = discrepancyType;
+    }
+
+    public String getExpectedCurrency() {
+        return expectedCurrency;
+    }
+
+    public void setExpectedCurrency(String expectedCurrency) {
+        this.expectedCurrency = expectedCurrency;
+    }
+
+    public String getProviderReportedCurrency() {
+        return providerReportedCurrency;
+    }
+
+    public void setProviderReportedCurrency(String providerReportedCurrency) {
+        this.providerReportedCurrency = providerReportedCurrency;
+    }
+
+    public String getProviderCode() {
+        return providerCode;
+    }
+
+    public void setProviderCode(String providerCode) {
+        this.providerCode = providerCode;
+    }
+
+    public String getExternalReference() {
+        return externalReference;
+    }
+
+    public void setExternalReference(String externalReference) {
+        this.externalReference = externalReference;
     }
 
     public User getResolvedBy() {
